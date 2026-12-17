@@ -215,3 +215,14 @@ def test_modems_includes_number(env) -> None:
     poller.number = "+15550009999"
     body = client.get("/modems", headers=AUTH).json()
     assert body["modems"][0]["number"] == "+15550009999"
+
+
+def test_message_contacts_and_phone_filter(env) -> None:
+    _store, _fake, _poller, client = env
+    contacts = client.get("/messages/contacts", headers=AUTH).json()
+    assert "+15550001001" in contacts["phones"]
+    filtered = client.get(
+        "/conversations?phone=%2B15550001001", headers=AUTH
+    ).json()
+    assert filtered["total"] >= 1
+    assert all(c["phone"] == "+15550001001" for c in filtered["conversations"])

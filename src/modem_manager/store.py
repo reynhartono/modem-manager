@@ -397,13 +397,16 @@ class Store:
         return total, [dict(r) for r in rows]
 
     def _conversation_where(
-        self, instance: str | None, q: str | None
+        self, instance: str | None, q: str | None, phone: str | None = None
     ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if instance:
             clauses.append("instance_id=?")
             params.append(instance)
+        if phone:
+            clauses.append("phone=?")
+            params.append(phone)
         if q:
             clauses.append(
                 "(phone LIKE ? OR EXISTS (SELECT 1 FROM messages m2 "
@@ -418,6 +421,7 @@ class Store:
         self,
         instance: str | None = None,
         q: str | None = None,
+        phone: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
@@ -426,7 +430,7 @@ class Store:
         Latest activity first; preview and unread are per group, never
         mixed across modems that happen to share a correspondent.
         """
-        where, params = self._conversation_where(instance, q)
+        where, params = self._conversation_where(instance, q, phone)
         with self._lock:
             rows = self._conn.execute(
                 f"""
@@ -462,9 +466,9 @@ class Store:
         return out
 
     def conversations_total(
-        self, instance: str | None = None, q: str | None = None
+        self, instance: str | None = None, q: str | None = None, phone: str | None = None
     ) -> int:
-        where, params = self._conversation_where(instance, q)
+        where, params = self._conversation_where(instance, q, phone)
         with self._lock:
             row = self._conn.execute(
                 f"SELECT COUNT(*) AS n FROM (SELECT 1 FROM messages {where} "
@@ -472,6 +476,17 @@ class Store:
                 params,
             ).fetchone()
         return int(row["n"])
+
+    def distinct_phones(self, instance: str | None = None) -> list[str]:
+        """Counterpart numbers present in the archive (for filter dropdowns)."""
+        where = "WHERE instance_id=?" if instance else ""
+        params = [instance] if instance else []
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT DISTINCT phone FROM messages {where} ORDER BY phone",
+                params,
+            ).fetchall()
+        return [r["phone"] for r in rows]
 
     def archived_counts(self, instance_id: str) -> dict[str, int]:
         with self._lock:

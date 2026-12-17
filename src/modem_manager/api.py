@@ -274,6 +274,13 @@ def create_app(
         )
         return {"total": total, "messages": [public_message(r) for r in rows]}
 
+    @app.get("/messages/contacts")
+    def message_contacts(
+        instance: str | None = None,
+        _auth: bool = Depends(require_auth),
+    ) -> dict[str, Any]:
+        return {"phones": store.distinct_phones(instance=instance)}
+
     @app.get("/messages/{message_id}")
     def get_message(
         message_id: int,
@@ -296,6 +303,7 @@ def create_app(
     def conversations(
         instance: str | None = None,
         q: str | None = None,
+        phone: str | None = None,
         limit: int = 50,
         offset: int = 0,
         _auth: bool = Depends(require_auth),
@@ -303,9 +311,9 @@ def create_app(
         limit = max(1, min(limit, 500))
         offset = max(0, offset)
         return {
-            "total": store.conversations_total(instance=instance, q=q),
+            "total": store.conversations_total(instance=instance, q=q, phone=phone),
             "conversations": store.conversations(
-                instance=instance, q=q, limit=limit, offset=offset
+                instance=instance, q=q, phone=phone, limit=limit, offset=offset
             ),
         }
 

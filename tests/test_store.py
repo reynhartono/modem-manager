@@ -69,6 +69,14 @@ def test_conversations_grouped_by_instance_paged_and_searchable(tmp_path) -> Non
     assert len(store.conversations(limit=2, offset=2)) == 1
     found = store.conversations(q="modem two")
     assert [(c["instance_id"], c["phone"]) for c in found] == [("modem-2", "+15550001001")]
+    both = store.conversations(phone="+15550001001")
+    assert {(c["instance_id"], c["phone"]) for c in both} == {
+        ("modem-1", "+15550001001"), ("modem-2", "+15550001001"),
+    }
+    one = store.conversations(instance="modem-1", phone="+15550001001")
+    assert [(c["instance_id"], c["phone"]) for c in one] == [("modem-1", "+15550001001")]
+    assert store.distinct_phones("modem-1") == ["+15550001001", "+15550002002"]
+    assert store.distinct_phones() == ["+15550001001", "+15550002002"]
     store.close()
 
 
