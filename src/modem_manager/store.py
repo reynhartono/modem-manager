@@ -20,6 +20,24 @@ from typing import Any
 
 from .adapters.base import Message, RawCapture, SignalInfo, TrafficStat
 
+# Sortable modem-date key (ISO string), used as the SECOND ORDER BY criterion
+# after first_seen_at: bulk syncs stamp whole batches with one first_seen_at,
+# so ties must break by the modem's own date. modem_date_epoch is often NULL
+# (naive device-local dates), hence the derived key from modem_date_raw for
+# the formats seen in the wild: "YYYY-MM-DD HH:MM:SS" (live B310) and Huawei
+# "YY/MM/DD,HH:MM:SS..." .
+_MODEM_DATE_KEY = """
+(CASE
+   WHEN modem_date_epoch IS NOT NULL THEN datetime(modem_date_epoch, 'unixepoch')
+   WHEN modem_date_raw GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+     THEN substr(modem_date_raw, 1, 19)
+   WHEN modem_date_raw GLOB '[0-9][0-9]/[0-9][0-9]/[0-9][0-9],[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+     THEN '20' || substr(modem_date_raw, 1, 2) || '-' || substr(modem_date_raw, 4, 2)
+          || '-' || substr(modem_date_raw, 7, 2) || ' ' || substr(modem_date_raw, 10, 8)
+   ELSE ''
+ END)
+"""
+
 MIGRATIONS: list[str] = [
     """
     CREATE TABLE IF NOT EXISTS raw_captures (
@@ -391,7 +409,7 @@ class Store:
             )
             rows = self._conn.execute(
                 f"SELECT * FROM messages {where} "
-                "ORDER BY first_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+                f"ORDER BY first_seen_at DESC, {_MODEM_DATE_KEY} DESC, id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
         return total, [dict(r) for r in rows]
@@ -436,11 +454,12 @@ class Store:
                 f"""
                 SELECT instance_id, phone, COUNT(*) AS count,
                        MAX(first_seen_at) AS last_at,
+                       MAX({_MODEM_DATE_KEY}) AS last_modem_at,
                        SUM(CASE WHEN read=0 AND present_on_modem=1
                                 THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
                 GROUP BY instance_id, phone
-                ORDER BY last_at DESC, phone ASC LIMIT ? OFFSET ?
+                ORDER BY last_at DESC, last_modem_at DESC, phone ASC LIMIT ? OFFSET ?
                 """,
                 [*params, limit, offset],
             ).fetchall()
@@ -449,7 +468,7 @@ class Store:
                 preview_row = self._conn.execute(
                     "SELECT content FROM messages "
                     "WHERE instance_id=? AND phone=? "
-                    "ORDER BY first_seen_at DESC, id DESC LIMIT 1",
+                    f"ORDER BY first_seen_at DESC, {_MODEM_DATE_KEY} DESC, id DESC LIMIT 1",
                     (row["instance_id"], row["phone"]),
                 ).fetchone()
                 preview = preview_row["content"][:80] if preview_row else ""

@@ -80,6 +80,23 @@ def test_conversations_grouped_by_instance_paged_and_searchable(tmp_path) -> Non
     store.close()
 
 
+def test_list_order_second_sort_is_modem_date(tmp_path) -> None:
+    """Bulk-sync ties on first_seen_at must break by modem date (latest first)."""
+    store = Store(tmp_path / "t.db")
+    # Inserted out of modem-date order, as a paged bulk sync would deliver.
+    store.upsert_message("modem-1", make_message(content="middle", modem_date_raw="2026-07-19 12:00:00", modem_index="1"))
+    store.upsert_message("modem-1", make_message(content="newest", modem_date_raw="2026-07-19 15:00:00", modem_index="2"))
+    store.upsert_message("modem-1", make_message(content="huawei fmt newest", modem_date_raw="26/07/19,16:00:00+08", modem_index="3"))
+    store.upsert_message("modem-1", make_message(content="oldest", modem_date_raw="2026-07-19 09:00:00", modem_index="4"))
+    with store._lock:  # simulate one bulk-sync timestamp for the whole batch
+        store._conn.execute("UPDATE messages SET first_seen_at=1000")
+    _total, rows = store.list_messages(instance="modem-1")
+    assert [r["content"] for r in rows] == ["huawei fmt newest", "newest", "middle", "oldest"]
+    convs = store.conversations(instance="modem-1")
+    assert convs[0]["last_preview"] == "huawei fmt newest"
+    store.close()
+
+
 def test_capture_dedupe(tmp_path) -> None:
     store = Store(tmp_path / "t.db")
     first = store.store_capture("modem-1", CAP)
