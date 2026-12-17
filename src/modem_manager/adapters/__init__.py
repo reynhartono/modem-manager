@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 ADAPTER_META: dict[str, dict[str, object]] = {
     "huawei": {"label": "Huawei HiLink", "needs_username": True},
+    "zte": {"label": "ZTE (skeleton, spike pending)", "needs_username": True},
 }
 
 
@@ -23,8 +24,15 @@ def _load_huawei(**kwargs: object) -> "ModemAdapter":
     return HuaweiAdapter(**kwargs)  # type: ignore[arg-type]
 
 
+def _load_zte(**kwargs: object) -> "ModemAdapter":
+    from .zte import ZteAdapter
+
+    return ZteAdapter(**kwargs)  # type: ignore[arg-type]
+
+
 _LOADERS: dict[str, Callable[..., "ModemAdapter"]] = {
     "huawei": _load_huawei,
+    "zte": _load_zte,
 }
 
 
