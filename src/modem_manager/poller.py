@@ -276,18 +276,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default=None, help="archive DB path (default ARCHIVE_DB_PATH or ./data/modem_manager.db)")
     parser.add_argument("--once", action="store_true", help="single full cycle per instance, then exit")
     parser.add_argument("--cycles", type=int, default=None, help="loop cycles per instance (default: forever)")
+    parser.add_argument("--snapshot-after", action="store_true", help="create a backup snapshot after --once cycles")
+    parser.add_argument("--backup-dir", default=None, help="snapshot dir (default BACKUP_DIR env/.env or ./backups)")
     args = parser.parse_args(argv)
 
-    # .env may hold ARCHIVE_DB_PATH even when the process env does not.
+    # .env may hold ARCHIVE_DB_PATH/BACKUP_DIR even when process env does not.
     db_path = args.db or _db_path_from_env()
-    if args.db is None:
+    backup_dir = args.backup_dir or "./backups"
+    if args.db is None or args.backup_dir is None:
         from pathlib import Path
 
         from .config import load_env_file
 
         env_file = Path(args.env)
         if env_file.is_file():
-            db_path = load_env_file(env_file).get("ARCHIVE_DB_PATH", db_path)
+            file_env = load_env_file(env_file)
+            if args.db is None:
+                db_path = file_env.get("ARCHIVE_DB_PATH", db_path)
+            if args.backup_dir is None:
+                backup_dir = file_env.get("BACKUP_DIR", backup_dir)
 
     store = Store(db_path)
     pollers = build_pollers_from_config(store, args.config, args.env)
@@ -301,6 +308,16 @@ def main(argv: list[str] | None = None) -> int:
                 summaries[poller.instance_id] = poller.cycle_once(force_full=True)
                 poller.adapter.close()
             print(json.dumps({"status": "ok", "db": db_path, "summaries": summaries}, default=str))
+            if args.snapshot_after:
+                from .backup import create_snapshot
+
+                manifest = create_snapshot(db_path, backup_dir)
+                print(json.dumps({
+                    "snapshot": manifest["file"],
+                    "sha256_16": manifest["sha256"][:16],
+                    "integrity": manifest["integrity"],
+                    "counts": manifest["counts"],
+                }))
             return 0
         threads = []
         for poller in pollers:
