@@ -48,6 +48,10 @@
       <div class="msg-layout">
         <div class="conv-pane card">
           <div class="pane-head"><h2>Conversations</h2><span class="muted tiny" id="conv-count"></span></div>
+          <div class="filter-row">
+            <select id="conv-filter-instance" aria-label="Filter by modem"></select>
+            <select id="conv-filter-phone" aria-label="Filter by number"></select>
+          </div>
           <input id="msg-search" type="search" placeholder="Search number or content…">
           <div id="conv-list"></div>
           <button class="btn ghost block" id="conv-more" type="button" hidden>Load more</button>

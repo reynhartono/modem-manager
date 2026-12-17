@@ -1,5 +1,7 @@
 /* modem-manager UI — Design A "Ops Light" (adopted from the UI revamp mock). */
 * { box-sizing: border-box; }
+/* Author display rules (.shell/.login-wrap grid) must not override hidden. */
+[hidden] { display: none !important; }
 :root {
   --bg: #eef2f7; --panel: #ffffff; --panel2: #f8fafc; --ink: #0f172a; --muted: #64748b;
   --accent: #2563eb; --accent-ink: #ffffff; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
@@ -73,6 +75,8 @@ textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 
 /* Messages */
 .msg-layout { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
 .pane-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.filter-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.filter-row select { flex: 1; min-width: 0; }
 #msg-search { width: 100%; margin-bottom: 10px; }
 .conv { display: flex; gap: 10px; width: 100%; text-align: left; padding: 11px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; align-items: center; }
 .conv:hover, .conv.active { background: var(--panel2); }

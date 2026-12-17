@@ -13,11 +13,13 @@ let ussdTimer = null;
 let stkTimer = null;
 
 /* Conversations + thread state (grouped by modem + number, paged, latest first). */
-const CONV_PAGE = 30;
+const CONV_PAGE = 10;
 const THREAD_PAGE = 50;
 let convOffset = 0;
 let convTotal = 0;
 let convQuery = "";
+let convFilterInstance = "";
+let convFilterPhone = "";
 let convLoaded = false;
 let activeThread = null; // {instance, phone} | null (null = composing new)
 let threadMsgs = [];     // ascending for display
@@ -123,7 +125,24 @@ function fillInstanceSelects() {
   }
   $("side-modems").innerHTML = instances.map((inst) =>
     `<div class="side-modem" title="${esc(modemLabel(inst))}"><span class="ok-dot ${inst.up ? "" : "down"}"></span><b>${esc(inst.id)}</b><span class="num">${esc(inst.number || inst.model || "")}</span></div>`).join("");
+  const instFilter = $("conv-filter-instance");
+  instFilter.innerHTML = `<option value="">All modems</option>` + instances.map((inst) =>
+    `<option value="${esc(inst.id)}">${esc(modemLabel(inst))}</option>`).join("");
+  instFilter.value = convFilterInstance;
+  refreshPhoneOptions();
   updateUssdHint();
+}
+
+async function refreshPhoneOptions() {
+  const sel = $("conv-filter-phone");
+  const current = sel.value;
+  const params = convFilterInstance ? `?instance=${encodeURIComponent(convFilterInstance)}` : "";
+  let phones = [];
+  try { phones = (await api(`/messages/contacts${params}`)).phones || []; } catch (_) { phones = []; }
+  sel.innerHTML = `<option value="">All numbers</option>` +
+    phones.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+  if (phones.includes(current)) sel.value = current;
+  else { sel.value = ""; convFilterPhone = ""; }
 }
 
 function updateUssdHint() {
@@ -232,6 +251,8 @@ async function loadConversations(reset) {
   if (reset) { convOffset = 0; }
   const params = new URLSearchParams({ limit: String(CONV_PAGE), offset: String(convOffset) });
   if (convQuery) params.set("q", convQuery);
+  if (convFilterInstance) params.set("instance", convFilterInstance);
+  if (convFilterPhone) params.set("phone", convFilterPhone);
   const data = await api(`/conversations?${params}`);
   convTotal = data.total;
   const list = $("conv-list");
@@ -492,6 +513,16 @@ function wireEvents() {
   });
   $("conv-more").onclick = async () => { try { await loadConversations(false); } catch (err) { toast(err.message); } };
   $("conv-new").onclick = startNewMessage;
+  $("conv-filter-instance").onchange = async (e) => {
+    convFilterInstance = e.target.value;
+    convFilterPhone = "";
+    await refreshPhoneOptions();
+    try { await loadConversations(true); } catch (err) { toast(err.message); }
+  };
+  $("conv-filter-phone").onchange = async (e) => {
+    convFilterPhone = e.target.value;
+    try { await loadConversations(true); } catch (err) { toast(err.message); }
+  };
   $("thread-older").onclick = async () => { try { await loadThreadPage(false); } catch (err) { toast(err.message); } };
   $("compose-form").onsubmit = async (ev) => {
     ev.preventDefault();
