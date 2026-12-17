@@ -1,0 +1,252 @@
+"""HuaweiAdapter unit tests: stubbed client, no network (Phase 1)."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import pytest
+from huawei_lte_api.exceptions import (
+    LoginErrorUsernamePasswordWrongException,
+    ResponseErrorLoginRequiredException,
+)
+
+from modem_manager.adapters.base import (
+    ModemAuthError,
+    RawCapture,
+    SessionExpiredError,
+)
+from modem_manager.adapters.huawei import HuaweiAdapter
+
+SAMPLE_BODY = (
+    "<response><Count>2</Count><Messages>"
+    "<Message><Index>40001</Index><Smstat>0</Smstat><Phone>+15550001001</Phone>"
+    "<Content>hello</Content><Date>26/01/03,10:30:00+08</Date>"
+    "<Sca>+15550009999</Sca><SaveType>1</SaveType><Priority>0</Priority>"
+    "<SmsType>1</SmsType><FutureField>x</FutureField></Message>"
+    "<Message><Index>40002</Index><Smstat>1</Smstat><Phone>+15550001002</Phone>"
+    "<Content>world</Content><Date>26/01/03,11:00:00+08</Date>"
+    "<Sca>+15550009999</Sca><SaveType>0</SaveType><Priority>0</Priority>"
+    "<SmsType>2</SmsType></Message>"
+    "</Messages></response>"
+)
+
+SAMPLE_DICTS = {
+    "Messages": {
+        "Message": [
+            {"Index": "40001", "Smstat": "0", "Phone": "+15550001001",
+             "Content": "hello", "Date": "26/01/03,10:30:00+08",
+             "Sca": "+15550009999", "SaveType": "1", "Priority": "0",
+             "SmsType": "1", "FutureField": "x"},
+            {"Index": "40002", "Smstat": "1", "Phone": "+15550001002",
+             "Content": "world", "Date": "26/01/03,11:00:00+08",
+             "Sca": "+15550009999", "SaveType": "0", "Priority": "0",
+             "SmsType": "2"},
+        ]
+    }
+}
+
+
+class StubUserSession:
+    def __init__(self) -> None:
+        self.login_calls: list[tuple] = []
+
+    def login(self, username=None, password=None, force_new_login=False):
+        self.login_calls.append((username, password, force_new_login))
+
+
+class StubDevice:
+    def __init__(self) -> None:
+        self.raise_exc: Exception | None = None
+
+    def basic_information(self):
+        if self.raise_exc is not None:
+            raise self.raise_exc
+        return {"DeviceName": "B310s-22", "SoftwareVersion": "21.0.fake"}
+
+    def signal(self):
+        return {"rsrp": "-92", "rsrq": "-12.5", "sinr": "7",
+                "rssi": "-65", "signalbar": "4"}
+
+
+class StubMonitoring:
+    def status(self):
+        return {"CurrentNetworkType": "LTE", "PLMN": "51001"}
+
+
+class StubSms:
+    def __init__(self) -> None:
+        self.sms_count_exc: Exception | None = None
+        self.sms_count_calls = 0
+        self.on_list = None  # callback simulating the capture hook
+
+    def sms_count(self):
+        self.sms_count_calls += 1
+        if self.sms_count_exc is not None and self.sms_count_calls == 1:
+            raise self.sms_count_exc
+        return {"LocalInbox": "2", "LocalSent": "1", "LocalDraft": "0"}
+
+    def get_sms_list(self, page=1, box_type=None, read_count=20,
+                     sort_type=None, ascending=False):
+        if self.on_list is not None:
+            self.on_list()
+        return SAMPLE_DICTS
+
+
+class StubClient:
+    def __init__(self) -> None:
+        self.device = StubDevice()
+        self.monitoring = StubMonitoring()
+        self.sms = StubSms()
+
+
+def make_adapter(client: StubClient | None = None):
+    client = client or StubClient()
+    conn = SimpleNamespace(user_session=StubUserSession())
+    adapter = HuaweiAdapter(
+        "modem-1",
+        url="http://modem.example",
+        username="admin",
+        password="secret",
+        _client=client,
+        _connection=conn,
+    )
+    return adapter, client, conn
+
+
+def test_health_mapping() -> None:
+    adapter, _client, _conn = make_adapter()
+    info = adapter.check_health()
+    assert info.model == "B310s-22"
+    assert info.firmware == "21.0.fake"
+
+
+def test_status_mapping() -> None:
+    adapter, _client, _conn = make_adapter()
+    status = adapter.get_status()
+    assert status.rsrp_dbm == -92
+    assert status.rsrq_db == -12.5
+    assert status.sinr_db == 7.0
+    assert status.rssi_dbm == -65
+    assert status.signal_bars == 4
+    assert status.network_type == "LTE"
+    assert status.plmn == "51001"
+
+
+def test_count_mapping() -> None:
+    adapter, _client, _conn = make_adapter()
+    assert adapter.get_sms_count("inbox") == 2
+    assert adapter.get_sms_count("sent") == 1
+    assert adapter.get_sms_count("draft") == 0
+
+
+def test_messages_mapping_and_slicing() -> None:
+    adapter, client, _conn = make_adapter()
+    body = SAMPLE_BODY
+
+    def on_list() -> None:
+        adapter._captures.append(
+            RawCapture("sms/sms-list", "POST", "<request/>", body, 200)
+        )
+
+    client.sms.on_list = on_list
+    msgs = adapter.get_messages("inbox")
+    assert len(msgs) == 2
+    first, second = msgs
+    assert first.modem_index == "40001"
+    assert first.read is False
+    assert first.is_part is False
+    assert second.read is True
+    assert second.is_part is True
+    from datetime import datetime, timedelta, timezone
+
+    expected_epoch = int(
+        datetime(2026, 1, 3, 10, 30, tzinfo=timezone(timedelta(hours=8))).timestamp()
+    )
+    assert first.modem_date_epoch == expected_epoch
+    assert first.raw_capture is not None
+    assert first.raw_capture.endpoint == "sms/sms-list"
+    assert first.raw_element is not None
+    assert "<FutureField>x</FutureField>" in first.raw_element
+    assert second.raw_element is not None and "40002" in second.raw_element
+
+
+def test_slice_mismatch_falls_back_to_capture_only() -> None:
+    adapter, client, _conn = make_adapter()
+
+    def on_list() -> None:
+        adapter._captures.append(
+            RawCapture(
+                "sms/sms-list", "POST", "<r/>",
+                "<response><Messages><Message><Index>1</Index></Message>"
+                "</Messages></response>",
+                200,
+            )
+        )
+
+    client.sms.on_list = on_list
+    msgs = adapter.get_messages("inbox")
+    assert all(m.raw_element is None for m in msgs)
+    assert all(m.raw_capture is not None for m in msgs)
+
+
+def test_relogin_once_on_expiry() -> None:
+    adapter, client, conn = make_adapter()
+    client.sms.sms_count_exc = ResponseErrorLoginRequiredException(
+        "login required", 100003
+    )
+    assert adapter.get_sms_count("inbox") == 2
+    assert conn.user_session.login_calls == [("admin", "secret", True)]
+
+
+def test_relogin_still_expired_raises() -> None:
+    adapter, client, conn = make_adapter()
+
+    def always() -> None:
+        raise ResponseErrorLoginRequiredException("login required", 100003)
+
+    client.sms.sms_count = always  # type: ignore[method-assign]
+    with pytest.raises(SessionExpiredError):
+        adapter.get_sms_count("inbox")
+    assert len(conn.user_session.login_calls) == 1
+
+
+def test_auth_error_mapped_no_retry() -> None:
+    adapter, client, conn = make_adapter()
+    client.device.raise_exc = LoginErrorUsernamePasswordWrongException(
+        "bad credentials", 108001
+    )
+    with pytest.raises(ModemAuthError):
+        adapter.check_health()
+    assert conn.user_session.login_calls == []
+
+
+def test_capture_filter_allowlist() -> None:
+    adapter, _client, _conn = make_adapter()
+
+    def resp(url: str):
+        return SimpleNamespace(
+            url=url,
+            content=b"<response/>",
+            status_code=200,
+            request=SimpleNamespace(method="POST", body=b"<request/>"),
+        )
+
+    adapter._record_response(resp("http://modem.example/api/sms/sms-list"))
+    adapter._record_response(resp("http://modem.example/api/webserver/SesTokInfo"))
+    adapter._record_response(resp("http://modem.example/html/index.html"))
+    adapter._record_response(resp("http://modem.example/api/user/login"))
+    caps = adapter._captures
+    assert [c.endpoint for c in caps] == ["sms/sms-list"]
+    assert caps[0].response_body == "<response/>"
+    assert caps[0].request_body == "<request/>"
+
+
+def test_library_loggers_pinned() -> None:
+    assert logging.getLogger("huawei_lte_api").getEffectiveLevel() >= logging.WARNING
+
+
+def test_slice_messages_static() -> None:
+    slices = HuaweiAdapter._slice_messages(SAMPLE_BODY)
+    assert len(slices) == 2
+    assert slices[0].startswith("<Message>")
