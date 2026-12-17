@@ -72,17 +72,106 @@ def test_ussd_interactive_flow(env) -> None:
     assert run["final_text"] == "Fake balance: 0.00"
 
 
-def test_ussd_start_serialized_behind_active_dialog(env) -> None:
+def test_ussd_empty_result_after_reply_preserves_final(env) -> None:
+    poller, store, fake = env
+    from modem_manager.adapters.base import UssdPollResult
+
+    seq = [
+        UssdPollResult(has_dialog=False, content="Menu"),
+        UssdPollResult(has_dialog=False, content=""),
+    ]
+    fake.ussd_poll = lambda: seq.pop(0)
+    run_id = store.create_ussd_run("modem-1", "*888#", status="queued")
+    enqueue(store, "ussd_start", {"code": "*888#", "run_id": run_id})
+    assert poller.process_commands_once() == 1
+    assert store.get_ussd_run(run_id)["final_text"] == "Menu"
+    enqueue(store, "ussd_reply", {"run_id": run_id, "text": "8"})
+    assert poller.process_commands_once() == 1
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "success"
+    assert run["final_text"] == "Menu"  # preserved, not wiped by empty result
+    assert "no response" in run["error_detail"]
+    assert '"type": "error"' in run["steps_json"]
+
+
+def test_ussd_start_send_failure_marks_run_error(env) -> None:
+    poller, store, fake = env
+
+    def boom(code):
+        raise RuntimeError("modem rejected code")
+
+    fake.ussd_send = boom
+    run_id = store.create_ussd_run("modem-1", "*999#", status="queued")
+    cmd = enqueue(store, "ussd_start", {"code": "*999#", "run_id": run_id})
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd)["status"] == "error"
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "error"
+    assert "modem rejected code" in run["error_detail"]
+    assert '"error"' in run["steps_json"]
+
+
+def test_ussd_reply_after_success(env) -> None:
+    poller, store, fake = env
+    from modem_manager.adapters.base import UssdPollResult
+
+    seq = [
+        UssdPollResult(has_dialog=False, content="Menu: reply 1"),
+        UssdPollResult(has_dialog=False, content="Balance 0"),
+    ]
+    fake.ussd_poll = lambda: seq.pop(0)
+    run_id = store.create_ussd_run("modem-1", "*888#", status="queued")
+    enqueue(store, "ussd_start", {"code": "*888#", "run_id": run_id})
+    assert poller.process_commands_once() == 1
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "success"
+    assert run["final_text"] == "Menu: reply 1"
+    cmd = enqueue(store, "ussd_reply", {"run_id": run_id, "text": "1"})
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd)["status"] == "success"
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "success"
+    assert run["final_text"] == "Balance 0"
+    assert '"reply"' in run["steps_json"]
+
+
+def test_ussd_first_poll_transient_error_keeps_command_success(env) -> None:
+    poller, store, fake = env
+    run_id = store.create_ussd_run("modem-1", "*123#", status="queued")
+    cmd = enqueue(store, "ussd_start", {"code": "*123#", "run_id": run_id})
+    original = fake.ussd_poll
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("dialog not ready")
+        return original()
+
+    fake.ussd_poll = flaky
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd)["status"] == "success"
+    assert store.get_ussd_run(run_id)["status"] == "running"
+    poller.poll_ussd_once()
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "running"
+    assert "Fake menu" in run["steps_json"]
+
+
+def test_ussd_new_start_releases_previous_dialog(env) -> None:
     poller, store, _fake = env
     run_id = store.create_ussd_run("modem-1", "*123#", status="queued")
     enqueue(store, "ussd_start", {"code": "*123#", "run_id": run_id})
     poller.process_commands_once()
+    assert store.get_ussd_run(run_id)["status"] == "running"
     second_run = store.create_ussd_run("modem-1", "*124#", status="queued")
     second_cmd = enqueue(
         store, "ussd_start", {"code": "*124#", "run_id": second_run}
     )
-    assert poller.process_commands_once() == 0  # dialog busy: serialized
-    assert store.get_command(second_cmd)["status"] == "queued"
+    assert poller.process_commands_once() == 1
+    assert store.get_command(second_cmd)["status"] == "success"
+    assert store.get_ussd_run(run_id)["status"] == "released"
+    assert store.get_ussd_run(second_run)["status"] == "running"
 
 
 def test_stk_run_archives_transcript(env) -> None:

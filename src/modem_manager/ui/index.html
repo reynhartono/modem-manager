@@ -78,23 +78,27 @@
     </section>
 
     <section id="tab-ussd" class="tab" hidden>
-      <div class="pagehead"><div><h1>USSD console</h1><p class="sub">Interactive sessions run through the chosen modem's poller</p></div></div>
+      <div class="pagehead"><div><h1>USSD console</h1></div></div>
       <form id="ussd-form" class="ussd-bar card">
         <label class="fld">Modem
           <select id="ussd-instance"></select>
         </label>
         <label class="fld grow">Code
-          <input id="ussd-code" value="*123#" placeholder="*123#">
+          <input id="ussd-code" placeholder="*123#">
         </label>
         <button class="btn primary" type="submit">Run</button>
       </form>
-      <p class="muted" id="ussd-number-hint" style="margin-top:0"></p>
-      <div id="ussd-log" class="term card"><p class="muted">No session yet.</p></div>
-      <form id="ussd-reply-form" class="ussd-bar card" hidden>
-        <input id="ussd-reply-text" class="grow" placeholder="Reply text">
-        <button class="btn primary" type="submit">Send reply</button>
-        <button class="btn ghost" type="button" id="ussd-release">Release</button>
-      </form>
+      <div class="card ussd-card">
+        <div id="ussd-log" class="term">
+          <div id="ussd-log-lines"><p class="muted">No session yet.</p></div>
+          <p id="ussd-spinner-line" class="spinner-line" hidden><span class="spinner"></span></p>
+        </div>
+        <form id="ussd-reply-form" class="ussd-reply-bar" hidden>
+          <input id="ussd-reply-text" class="grow" placeholder="Reply text">
+          <button class="btn primary" type="submit">Send reply</button>
+          <button class="btn ghost" type="button" id="ussd-release">Release</button>
+        </form>
+      </div>
     </section>
 
     <section id="tab-stk" class="tab" hidden>

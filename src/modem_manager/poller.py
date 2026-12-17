@@ -193,11 +193,8 @@ class ModemPoller:
         for cmd in self.store.next_queued_commands(self.instance_id, limit=5):
             if cmd["type"] == "sms_send" and not self._send_spacing_ok():
                 break  # head-of-line: spacing enforced, retry next cycle
-            if (
-                cmd["type"] == "ussd_start"
-                and self.store.running_ussd_run(self.instance_id) is not None
-            ):
-                break  # one active USSD dialog per instance (serialized)
+            # ussd_start releases any previous open session inside
+            # _cmd_ussd_start, so no head-of-line serialization needed here.
             processed += 1
             try:
                 result = self._execute_command(cmd)
@@ -299,27 +296,60 @@ class ModemPoller:
                 raise ModemError("ussd run not found")
             steps = json.loads(run["steps_json"] or "[]")
             capture_ids = json.loads(run["capture_ids"] or "[]")
-        capture_ids = [*capture_ids, *self._store_captures(self.adapter.ussd_send(code))]
+        prev = self.store.latest_open_ussd_run(self.instance_id)
+        if prev is not None and int(prev["id"]) != int(run_id):
+            try:
+                self._store_captures(self.adapter.ussd_release())
+            except Exception:
+                pass  # best effort: release prior session before the new send
+            if prev["status"] == "running":
+                self.store.update_ussd_run(
+                    int(prev["id"]), status="released", finished=True
+                )
+        try:
+            capture_ids = [*capture_ids, *self._store_captures(self.adapter.ussd_send(code))]
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}"[:300]
+            steps.append({"type": "error", "text": detail, "ts": int(time.time())})
+            self.store.update_ussd_run(
+                int(run_id), status="error", steps=steps,
+                error_detail=detail, finished=True,
+            )
+            raise
         steps.append({"type": "send", "text": code, "ts": int(time.time())})
         self.store.update_ussd_run(
             int(run_id), status="running", steps=steps, capture_ids=capture_ids
         )
         self.store.update_command(cmd["id"], "running", run_id=int(run_id))
-        self.poll_ussd_once()
+        self._poll_ussd_until_update(int(run_id))
         return {"run_id": int(run_id)}
 
     def _cmd_ussd_reply(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         run_id = int(payload.get("run_id") or 0)
         text = str(payload.get("text") or "")
         run = self.store.get_ussd_run(run_id)
-        if run is None or run["status"] != "running":
+        if run is None or run["status"] not in ("running", "success"):
             raise ModemError("ussd run not active")
         capture_ids = json.loads(run["capture_ids"] or "[]")
-        capture_ids += self._store_captures(self.adapter.ussd_reply(text))
+        try:
+            capture_ids += self._store_captures(self.adapter.ussd_reply(text))
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}"[:300]
+            failed_steps = json.loads(run["steps_json"] or "[]")
+            failed_steps.append(
+                {"type": "error", "text": detail, "ts": int(time.time())}
+            )
+            self.store.update_ussd_run(
+                run_id, status="error", steps=failed_steps,
+                error_detail=detail, finished=True,
+            )
+            raise
         steps = json.loads(run["steps_json"] or "[]")
         steps.append({"type": "reply", "text": text, "ts": int(time.time())})
-        self.store.update_ussd_run(run_id, steps=steps, capture_ids=capture_ids)
-        self.poll_ussd_once()
+        self.store.update_ussd_run(
+            run_id, status="running", steps=steps, capture_ids=capture_ids
+        )
+        self._poll_ussd_until_update(run_id)
         return {"run_id": run_id}
 
     def _cmd_ussd_release(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -337,6 +367,29 @@ class ModemPoller:
         )
         return {"run_id": run_id}
 
+    def _poll_ussd_until_update(
+        self, run_id: int, attempts: int = 10, delay: float = 1.0
+    ) -> None:
+        """Poll a just-sent/replied dialog tightly until it produces a step.
+
+        The modem's ussd/get errors until the carrier dialog is ready, and
+        normal cycle cadence adds seconds on top of carrier response time.
+        Polling ~1s here captures the result as soon as it lands; cycle
+        polls continue afterwards until the dialog ends or times out.
+        """
+        before = self.store.get_ussd_run(run_id)
+        n_steps = len(json.loads(before["steps_json"] or "[]")) if before else 0
+        for attempt in range(attempts):
+            self.poll_ussd_once()
+            run = self.store.get_ussd_run(run_id)
+            if run is None or run["status"] != "running":
+                return
+            steps = json.loads(run["steps_json"] or "[]")
+            if len(steps) > n_steps:
+                return
+            if attempt + 1 < attempts:
+                time.sleep(delay)
+
     def poll_ussd_once(self) -> int | None:
         """Advance the active USSD dialog (if any) by one poll."""
         run = self.store.running_ussd_run(self.instance_id)
@@ -350,8 +403,14 @@ class ModemPoller:
                 capture_ids += self._store_captures(self.adapter.ussd_release())
             except Exception:
                 pass
+            steps.append({
+                "type": "error",
+                "text": f"timed out waiting for carrier response ({self.settings.ussd_timeout_seconds}s)",
+                "ts": int(time.time()),
+            })
             self.store.update_ussd_run(
                 run_id, status="timeout", steps=steps,
+                error_detail=f"timed out after {self.settings.ussd_timeout_seconds}s waiting for carrier response",
                 capture_ids=capture_ids, finished=True,
             )
             self.store.audit(
@@ -361,9 +420,9 @@ class ModemPoller:
             return run_id
         try:
             result = self.adapter.ussd_poll()
-        except ModemError as exc:
+        except Exception as exc:  # transient modem/library errors: retry next cycle
             self.store.update_ussd_run(
-                run_id, error_detail=type(exc).__name__
+                run_id, error_detail=f"{type(exc).__name__}: {exc}"[:300]
             )
             return run_id
         capture_ids += self._store_captures(result.captures)
@@ -372,11 +431,27 @@ class ModemPoller:
                 {"type": "result", "text": result.content, "ts": int(time.time())}
             )
         if not result.has_dialog:
-            self.store.update_ussd_run(
-                run_id, status="success", steps=steps,
-                final_text=result.content or None,
-                capture_ids=capture_ids, finished=True,
-            )
+            if not result.content:
+                # Empty result (e.g. reply sent after the carrier ended the
+                # session): keep the previous final text and say so plainly
+                # instead of silently blanking the transcript end.
+                steps.append({
+                    "type": "error",
+                    "text": "No response — session ended (empty result)",
+                    "ts": int(time.time()),
+                })
+                self.store.update_ussd_run(
+                    run_id, status="success", steps=steps,
+                    final_text=run["final_text"],
+                    error_detail="no response — session ended (empty result)",
+                    capture_ids=capture_ids, finished=True,
+                )
+            else:
+                self.store.update_ussd_run(
+                    run_id, status="success", steps=steps,
+                    final_text=result.content, error_detail="",
+                    capture_ids=capture_ids, finished=True,
+                )
             self.store.audit(
                 "poller", "ussd_finish", "success",
                 instance_id=self.instance_id, target=f"ussd_run:{run_id}",

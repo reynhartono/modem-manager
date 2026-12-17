@@ -151,16 +151,6 @@ function fillInstanceSelects() {
   instFilter.innerHTML = `<option value="">All modems</option>` + instances.map((inst) =>
     `<option value="${esc(inst.id)}">${esc(modemLabel(inst))}</option>`).join("");
   instFilter.value = convFilterInstance;
-  updateUssdHint();
-}
-
-function updateUssdHint() {
-  const inst = instanceById($("ussd-instance").value);
-  const el = $("ussd-number-hint");
-  if (!inst) { el.textContent = ""; return; }
-  el.textContent = inst.number
-    ? `Sending from ${inst.id} · ${inst.number}${inst.model ? ` · ${inst.model}` : ""}`
-    : `Sending from ${inst.id}${inst.model ? ` · ${inst.model}` : ""} · no number configured (set MODEM_1_NUMBER in .env)`;
 }
 
 /* ---------------- Dashboard ---------------- */
@@ -430,7 +420,7 @@ async function pollCommand(commandId, label) {
 
 /* ---------------- USSD ---------------- */
 function ussdLogLine(html, cls = "") {
-  const log = $("ussd-log");
+  const log = $("ussd-log-lines");
   if (log.querySelector(".muted")) log.innerHTML = "";
   const p = document.createElement("p");
   if (cls) p.className = cls;
@@ -439,22 +429,60 @@ function ussdLogLine(html, cls = "") {
   log.scrollTop = log.scrollHeight;
 }
 
+let ussdClosed = false;
+let pendingEchoes = [];
+let ussdSpinnerOn = false;
+function setUssdSpinner(on) {
+  ussdSpinnerOn = on;
+  const el = $("ussd-spinner-line");
+  if (el) el.hidden = !on;
+}
+
 async function pollUssdRun(runId) {
   clearTimeout(ussdTimer);
+  const startedAt = Date.now();
+  let sawRunning = false;
+  let baseSteps = null;
   const tick = async () => {
     try {
       const run = await api(`/ussd/${runId}`);
-      const log = $("ussd-log");
+      // Drop optimistic echoes the server has now recorded as reply steps.
+      for (const s of run.steps || []) {
+        if (s.type !== "reply") continue;
+        const i = pendingEchoes.indexOf(s.text);
+        if (i >= 0) pendingEchoes.splice(i, 1);
+      }
+      const steps = run.steps || [];
+      if (baseSteps === null) baseSteps = steps.length;
+      if (run.status === "running") sawRunning = true;
+      const terminal = ["released", "error", "timeout"].includes(run.status);
+      const resultArrived = run.status === "success" && (sawRunning || steps.length > baseSteps);
+      if (resultArrived || terminal) setUssdSpinner(false);
+      const log = $("ussd-log-lines");
+      let lastFinalIdx = -1;
+      steps.forEach((s, i) => {
+        if (s.type === "result" && run.final_text && s.text === run.final_text) lastFinalIdx = i;
+      });
       log.innerHTML = `<p class="sys">run ${run.id} · ${esc(run.instance_id)} · status ${esc(run.status)}</p>` +
-        (run.steps || []).map((s) => {
+        steps.map((s, i) => {
+          if (i === lastFinalIdx) return `<p class="final">${esc(s.text)}</p>`;
           const cls = s.type === "final" ? "final" : s.type === "error" ? "err" : s.type === "send" ? "you" : "sys";
           return `<p class="${cls}">${esc(s.type)}: ${esc(s.text)}</p>`;
         }).join("") +
-        (run.final_text ? `<p class="final">${esc(run.final_text)}</p>` : "");
-      log.scrollTop = log.scrollHeight;
-      $("ussd-reply-form").hidden = run.status !== "running";
-      if (run.status === "running") ussdTimer = setTimeout(tick, 3000);
-    } catch (_) { /* transient */ }
+        pendingEchoes.map((t) => `<p class="sys">reply: ${esc(t)}</p>`).join("") +
+        (["error", "timeout"].includes(run.status) && run.error_detail ? `<p class="err">error: ${esc(run.error_detail)}</p>` : "");
+      $("ussd-log").scrollTop = $("ussd-log").scrollHeight;
+      // Preemptive reply: visible from submit until release/terminal,
+      // not gated on the polled status (queued/running/success all show).
+      $("ussd-reply-form").hidden = ussdClosed || terminal;
+      // After a reply/release submit the run still shows the old "success"
+      // snapshot until the poller picks the command up (seconds). Keep
+      // polling through that window or the display freezes one step behind.
+      const pendingFlip = run.status === "success" && !sawRunning && Date.now() - startedAt < 30000;
+      if (run.status === "queued" || run.status === "running" || pendingFlip) ussdTimer = setTimeout(tick, 1000);
+    } catch (_) {
+      if (Date.now() - startedAt < 30000) ussdTimer = setTimeout(tick, 1000);
+    }
   };
   tick();
 }
@@ -619,7 +647,6 @@ function wireEvents() {
       await loadDashboard();
     } catch (err) { toast(err.message); }
   };
-  $("ussd-instance").addEventListener("change", updateUssdHint);
   $("ussd-form").onsubmit = async (ev) => {
     ev.preventDefault();
     const code = $("ussd-code").value.trim();
@@ -630,9 +657,12 @@ function wireEvents() {
         body: JSON.stringify({ instance: $("ussd-instance").value, code }),
       });
       activeUssdRun = res.run_id;
-      $("ussd-log").innerHTML = "";
+      $("ussd-log-lines").innerHTML = "";
       ussdLogLine(`→ USSD <span class="you">${esc(code)}</span> via ${esc($("ussd-instance").value)}`, "you");
+      ussdClosed = false;
+      pendingEchoes = [];
       $("ussd-reply-form").hidden = false;
+      setUssdSpinner(true);
       await pollUssdRun(activeUssdRun);
     } catch (err) { toast(err.message); }
   };
@@ -641,13 +671,21 @@ function wireEvents() {
     if (!activeUssdRun) return;
     const text = $("ussd-reply-text").value;
     $("ussd-reply-text").value = "";
+    pendingEchoes.push(text);
+    ussdLogLine(`reply: ${esc(text)}`, "sys");
+    setUssdSpinner(true);
     try {
+      setUssdSpinner(true);
       await api(`/ussd/${activeUssdRun}/reply`, { method: "POST", body: JSON.stringify({ text }) });
       await pollUssdRun(activeUssdRun);
     } catch (err) { toast(err.message); }
   };
   $("ussd-release").onclick = async () => {
     if (!activeUssdRun) return;
+    ussdClosed = true;
+    pendingEchoes = [];
+    $("ussd-reply-form").hidden = true;
+    setUssdSpinner(false);
     try {
       await api(`/ussd/${activeUssdRun}/release`, { method: "POST", body: "{}" });
       await pollUssdRun(activeUssdRun);

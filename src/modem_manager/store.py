@@ -922,6 +922,16 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
+    def latest_open_ussd_run(self, instance_id: str) -> dict[str, Any] | None:
+        """Most recent run whose modem session may still be open."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ussd_runs WHERE instance_id=? "
+                "AND status IN ('running','success') ORDER BY id DESC LIMIT 1",
+                (instance_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def update_ussd_run(
         self,
         run_id: int,

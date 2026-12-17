@@ -125,6 +125,14 @@ textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 
 
 /* USSD / STK */
 .ussd-bar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+#tab-ussd { display: flex; flex-direction: column; height: calc(100vh - 170px); max-height: calc(100vh - 170px); overflow: hidden; }
+.ussd-card { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px 16px; }
+.ussd-card #ussd-log { flex: 1; min-height: 0; overflow-y: auto; }
+.ussd-reply-bar { display: flex; gap: 10px; align-items: center; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; flex-wrap: wrap; }
+.ussd-reply-bar input.grow { flex: 1; min-width: 160px; }
+.spinner { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: ussd-spin .8s linear infinite; }
+.spinner-line { margin: 8px 0 0; line-height: 1; }
+@keyframes ussd-spin { to { transform: rotate(360deg); } }
 .term { font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; min-height: 200px; }
 .term p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .you { color: var(--accent); font-weight: 700; }
