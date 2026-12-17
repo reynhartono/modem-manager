@@ -20,6 +20,9 @@ dev = ["pytest>=8", "httpx2>=2"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+modem_manager = ["ui/*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

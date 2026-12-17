@@ -32,9 +32,18 @@ class InstanceConfig:
         )
 
 
-def load_env_file(path: str | Path) -> dict[str, str]:
-    """Parse a simple KEY=VALUE env file (no interpolation, last wins)."""
-    env: dict[str, str] = {}
+def load_env_file(
+    path: str | Path, include_environ: bool = False
+) -> dict[str, str]:
+    """Parse a simple KEY=VALUE env file (no interpolation, last wins).
+
+    With include_environ, process env vars seed the result (file wins) —
+    used by the container entrypoint where compose env_file injects
+    vars into the process environment instead of a file path.
+    """
+    import os
+
+    env: dict[str, str] = dict(os.environ) if include_environ else {}
     for raw_line in Path(path).read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
