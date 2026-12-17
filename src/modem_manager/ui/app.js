@@ -19,7 +19,6 @@ let convOffset = 0;
 let convTotal = 0;
 let convQuery = "";
 let convFilterInstance = "";
-let convFilterPhone = "";
 let convLoaded = false;
 let activeThread = null; // {instance, phone} | null (null = composing new)
 let threadMsgs = [];     // ascending for display
@@ -102,6 +101,12 @@ function modemLabel(inst) {
   if (inst.model) bits.push(inst.model);
   return bits.join(" · ");
 }
+// Reply-field label: modem id + model only (our number is not shown there).
+function modemLabelShort(inst) {
+  const bits = [inst.id];
+  if (inst.model) bits.push(inst.model);
+  return bits.join(" · ");
+}
 function instanceById(id) { return instances.find((i) => i.id === id) || null; }
 
 function showApp() { $("login-view").hidden = true; $("app-view").hidden = false; }
@@ -118,7 +123,7 @@ function fillInstanceSelects() {
     for (const inst of instances) {
       const opt = document.createElement("option");
       opt.value = inst.id;
-      opt.textContent = modemLabel(inst);
+      opt.textContent = id === "compose-instance" ? modemLabelShort(inst) : modemLabel(inst);
       select.appendChild(opt);
     }
     if (current) select.value = current;
@@ -129,20 +134,7 @@ function fillInstanceSelects() {
   instFilter.innerHTML = `<option value="">All modems</option>` + instances.map((inst) =>
     `<option value="${esc(inst.id)}">${esc(modemLabel(inst))}</option>`).join("");
   instFilter.value = convFilterInstance;
-  refreshPhoneOptions();
   updateUssdHint();
-}
-
-async function refreshPhoneOptions() {
-  const sel = $("conv-filter-phone");
-  const current = sel.value;
-  const params = convFilterInstance ? `?instance=${encodeURIComponent(convFilterInstance)}` : "";
-  let phones = [];
-  try { phones = (await api(`/messages/contacts${params}`)).phones || []; } catch (_) { phones = []; }
-  sel.innerHTML = `<option value="">All numbers</option>` +
-    phones.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
-  if (phones.includes(current)) sel.value = current;
-  else { sel.value = ""; convFilterPhone = ""; }
 }
 
 function updateUssdHint() {
@@ -252,7 +244,6 @@ async function loadConversations(reset) {
   const params = new URLSearchParams({ limit: String(CONV_PAGE), offset: String(convOffset) });
   if (convQuery) params.set("q", convQuery);
   if (convFilterInstance) params.set("instance", convFilterInstance);
-  if (convFilterPhone) params.set("phone", convFilterPhone);
   const data = await api(`/conversations?${params}`);
   convTotal = data.total;
   const list = $("conv-list");
@@ -322,7 +313,6 @@ async function openThread(instance, phone) {
   to.value = phone; to.readOnly = true; to.title = "Replies go to this thread's number";
   const sel = $("compose-instance");
   sel.value = instance; sel.disabled = true;
-  $("compose-hint").textContent = `Replying as ${instance} to ${phone} — the thread's modem and number are locked in.`;
   try { await loadThreadPage(true); } catch (err) { toast(err.message); }
 }
 
@@ -338,7 +328,6 @@ function startNewMessage() {
   const to = $("compose-to");
   to.value = ""; to.readOnly = false;
   $("compose-instance").disabled = false;
-  $("compose-hint").textContent = "New message: choose modem + receiver explicitly.";
   $("compose-text").focus();
 }
 
@@ -515,12 +504,6 @@ function wireEvents() {
   $("conv-new").onclick = startNewMessage;
   $("conv-filter-instance").onchange = async (e) => {
     convFilterInstance = e.target.value;
-    convFilterPhone = "";
-    await refreshPhoneOptions();
-    try { await loadConversations(true); } catch (err) { toast(err.message); }
-  };
-  $("conv-filter-phone").onchange = async (e) => {
-    convFilterPhone = e.target.value;
     try { await loadConversations(true); } catch (err) { toast(err.message); }
   };
   $("thread-older").onclick = async () => { try { await loadThreadPage(false); } catch (err) { toast(err.message); } };

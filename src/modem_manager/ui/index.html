@@ -42,7 +42,7 @@
 
     <section id="tab-messages" class="tab" hidden>
       <div class="pagehead">
-        <div><h1>Messages</h1><p class="sub">Grouped by modem + number · latest first</p></div>
+        <div><h1>Messages</h1></div>
         <button class="btn ghost" id="conv-new" type="button">+ New message</button>
       </div>
       <div class="msg-layout">
@@ -50,7 +50,6 @@
           <div class="pane-head"><h2>Conversations</h2><span class="muted tiny" id="conv-count"></span></div>
           <div class="filter-row">
             <select id="conv-filter-instance" aria-label="Filter by modem"></select>
-            <select id="conv-filter-phone" aria-label="Filter by number"></select>
           </div>
           <input id="msg-search" type="search" placeholder="Search number or content…">
           <div id="conv-list"></div>
@@ -75,7 +74,6 @@
             <input id="compose-text" placeholder="Type a message…">
             <button class="btn primary" type="submit">Send</button>
           </form>
-          <p class="muted tiny" id="compose-hint">In a thread, replies go to that thread's number via that thread's modem automatically.</p>
         </div>
       </div>
     </section>
