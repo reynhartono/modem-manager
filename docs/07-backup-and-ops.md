@@ -5,7 +5,7 @@ The archive is the product; backups make the promise real.
 ## Backup job
 
 - **Snapshot:** SQLite online backup via `VACUUM INTO
-  '<backup-dir>/modem_sms_archive-YYYYMMDDTHHMMZ.db'` — consistent without
+  '<backup-dir>/modem_manager-YYYYMMDDTHHMMZ.db'` — consistent without
   stopping the poller, never a raw copy of live `-wal`/`-shm` files.
 - **Checksum:** sidecar `<file>.sha256`; on copy, verify size + sha256 and
   run a read-only open + `PRAGMA integrity_check` on the snapshot.

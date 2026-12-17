@@ -3,7 +3,7 @@
 ## Current (Phase 0)
 
 ```text
-modem-sms-archive/
+modem-manager/
   README.md
   AGENTS.md
   .env.example            # placeholders only
@@ -33,7 +33,7 @@ Packaged layout with a per-brand `adapters/` package:
   pyproject.toml
   Dockerfile
   docker-compose.example.yml   # placeholders; real wiring lives in operator IaC
-  src/modem_sms_archive/
+  src/modem_manager/
     __main__.py        # entrypoint: config → pollers + API + UI
     config.py          # YAML + env-ref resolution, secret masking
     adapters/

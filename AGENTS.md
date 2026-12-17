@@ -1,4 +1,4 @@
-# AGENTS.md — modem-sms-archive
+# AGENTS.md — modem-manager
 
 Docs-first project. This file locks the phase and the invariants that later
 implementation phases must not silently change. Numbered docs under `docs/`
@@ -65,12 +65,12 @@ in the same change.
 
 | Thing | Name |
 |---|---|
-| Repo | `modem-sms-archive` (capability name, no owner prefix) |
-| Python package (future) | `modem_sms_archive` |
+| Repo | `modem-manager` (capability name, no owner prefix) |
+| Python package (future) | `modem_manager` |
 | Adapter slugs | `huawei`, `zte`, `netgear`, `glinet`, `tplink` |
 | Configured device | "modem instance" (`modem-1`, `modem-2`, …) — never brand-named in core APIs |
 | Metrics prefix | `modem_` (vendor-neutral; brand/model are labels) |
-| Archive DB file | `modem_sms_archive.db` (gitignored) |
+| Archive DB file | `modem_manager.db` (gitignored) |
 
 ## Commits
 

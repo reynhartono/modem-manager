@@ -1,4 +1,4 @@
-# modem-sms-archive
+# modem-manager
 
 Vendor-agnostic LTE modem tooling built around four jobs:
 

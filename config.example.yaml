@@ -1,4 +1,4 @@
-# modem-sms-archive — example config (placeholders only).
+# modem-manager — example config (placeholders only).
 # Copy to config.yaml (gitignored). Secrets come from the env file, not here:
 # this file references env var names, it does not hold passwords.
 
