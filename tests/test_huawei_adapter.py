@@ -74,6 +74,12 @@ class StubMonitoring:
     def status(self):
         return {"CurrentNetworkType": "19", "SignalIcon": "5"}
 
+    def traffic_statistics(self):
+        return {"TotalUpload": "111", "TotalDownload": "222"}
+
+    def month_statistics(self):
+        return {"CurrentMonthUpload": "1000", "CurrentMonthDownload": "2000"}
+
 
 class StubSms:
     def __init__(self) -> None:
@@ -132,6 +138,14 @@ def test_status_mapping() -> None:
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
     assert status.network_type == "19"
+
+
+def test_traffic_mapping_prefers_month_counters() -> None:
+    adapter, _client, _conn = make_adapter()
+    traffic = adapter.get_traffic()
+    assert traffic.up_bytes == 1000
+    assert traffic.down_bytes == 2000
+    assert traffic.total_bytes == 3000
 
 
 def test_count_mapping() -> None:

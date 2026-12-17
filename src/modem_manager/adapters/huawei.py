@@ -311,18 +311,33 @@ class HuaweiAdapter(ModemAdapter):
         )
 
     def get_traffic(self) -> TrafficStat:
-        data, caps = self._call(
+        totals, total_caps = self._call(
             lambda: self._client.monitoring.traffic_statistics()
         )
-        lowered = _lower_dict(data)
+        try:
+            month, month_caps = self._call(
+                lambda: self._client.monitoring.month_statistics()
+            )
+        except ModemError:
+            month, month_caps = {}, []
+        merged = _lower_dict(totals)
+        merged.update(_lower_dict(month))  # month counters win (docs/06)
+        up = _as_int(_pick(merged, ("currentmonthupload", "totalup", "upbytes", "upload", "up")))
+        down = _as_int(
+            _pick(merged, ("currentmonthdownload", "totaldown", "downbytes", "download", "down"))
+        )
+        total = _as_int(_pick(merged, ("totalbytes", "total")))
+        if total is None and up is not None and down is not None:
+            total = up + down
+        capture = self._last_capture(month_caps, "month_statistics") or self._last_capture(
+            total_caps, "traffic-statistics"
+        )
         return TrafficStat(
             period_start=datetime.now(timezone.utc).strftime("%Y-%m-01"),
-            up_bytes=_as_int(_pick(lowered, ("totalup", "upbytes", "upload", "up"))),
-            down_bytes=_as_int(
-                _pick(lowered, ("totaldown", "downbytes", "download", "down"))
-            ),
-            total_bytes=_as_int(_pick(lowered, ("totalbytes", "total"))),
-            raw_capture=self._last_capture(caps, "traffic-statistics"),
+            up_bytes=up,
+            down_bytes=down,
+            total_bytes=total,
+            raw_capture=capture,
         )
 
     def get_sms_count(self, box: str) -> int:
