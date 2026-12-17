@@ -1,0 +1,12 @@
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; background: #0f172a; color: #e2e8f0; }
+header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+h1 { font-size: 1.4rem; margin: 0; }
+nav button, button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 0.35rem 0.7rem; cursor: pointer; }
+nav button.active { background: #0ea5e9; color: #082f49; }
+input, select, textarea { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 0.4rem; margin: 0.2rem; }
+pre { background: #1e293b; padding: 0.6rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
+.card { background: #1e293b; border-radius: 8px; padding: 1rem; margin: 0.5rem 0; }
+.error { color: #f87171; }
+.message-row { display: block; width: 100%; text-align: left; margin: 0.15rem 0; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border: 1px solid #334155; padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; }
