@@ -1,0 +1,118 @@
+"""Poller command-execution tests with FakeAdapter (Phase 3)."""
+
+from __future__ import annotations
+
+import pytest
+
+from fake_adapter import FakeAdapter
+from modem_manager.poller import ModemPoller, PollSettings
+from modem_manager.store import Store
+
+
+@pytest.fixture()
+def env(tmp_path):
+    store = Store(tmp_path / "archive.db")
+    fake = FakeAdapter("modem-1")
+    poller = ModemPoller(
+        store, fake, PollSettings(page_size=2, send_spacing_seconds=0)
+    )
+    return poller, store, fake
+
+
+def enqueue(store, ctype, payload, instance="modem-1"):
+    cmd_id, _created = store.enqueue_command(instance, ctype, payload)
+    return cmd_id
+
+
+def test_sms_send_executes_and_archives_sent(env) -> None:
+    poller, store, fake = env
+    cmd_id = enqueue(
+        store, "sms_send",
+        {"to": "+15550001001", "message": "deploy done"},
+    )
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd_id)["status"] == "success"
+    assert fake.sent == [(["+15550001001"], "deploy done")]
+    total, rows = store.list_messages(instance="modem-1", box="sent", q="deploy done")
+    assert total == 1
+    assert rows[0]["phone"] == "+15550001001"
+
+
+def test_send_spacing_gates_second_send(env) -> None:
+    poller, store, fake = env
+    poller.settings.send_spacing_seconds = 60
+    first = enqueue(store, "sms_send", {"to": "+15550001001", "message": "one"})
+    second = enqueue(store, "sms_send", {"to": "+15550001001", "message": "two"})
+    assert poller.process_commands_once() == 1
+    assert poller.process_commands_once() == 0  # spaced out, still queued
+    assert store.get_command(second)["status"] == "queued"
+    poller._last_send_at -= 61  # simulate time passing (test-only)
+    assert poller.process_commands_once() == 1
+    assert len(fake.sent) == 2
+    assert store.get_command(first)["status"] == "success"
+
+
+def test_ussd_interactive_flow(env) -> None:
+    poller, store, _fake = env
+    run_id = store.create_ussd_run("modem-1", "*123#", status="queued")
+    start_cmd = enqueue(
+        store, "ussd_start", {"code": "*123#", "run_id": run_id}
+    )
+    assert poller.process_commands_once() == 1
+    assert store.get_command(start_cmd)["status"] == "success"
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "running"
+    assert "Fake menu" in run["steps_json"]
+
+    reply_cmd = enqueue(store, "ussd_reply", {"run_id": run_id, "text": "1"})
+    assert poller.process_commands_once() == 1
+    assert store.get_command(reply_cmd)["status"] == "success"
+    run = store.get_ussd_run(run_id)
+    assert run["status"] == "success"
+    assert run["final_text"] == "Fake balance: 0.00"
+
+
+def test_ussd_start_serialized_behind_active_dialog(env) -> None:
+    poller, store, _fake = env
+    run_id = store.create_ussd_run("modem-1", "*123#", status="queued")
+    enqueue(store, "ussd_start", {"code": "*123#", "run_id": run_id})
+    poller.process_commands_once()
+    second_run = store.create_ussd_run("modem-1", "*124#", status="queued")
+    second_cmd = enqueue(
+        store, "ussd_start", {"code": "*124#", "run_id": second_run}
+    )
+    assert poller.process_commands_once() == 0  # dialog busy: serialized
+    assert store.get_command(second_cmd)["status"] == "queued"
+
+
+def test_stk_run_archives_transcript(env) -> None:
+    poller, store, _fake = env
+    run_id = store.create_stk_run(
+        "modem-1", [{"action": "select", "value": "Balance"}]
+    )
+    cmd_id = enqueue(
+        store, "stk_run",
+        {"script": [{"action": "select", "value": "Balance"}], "run_id": run_id},
+    )
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd_id)["status"] == "success"
+    run = store.get_stk_run(run_id)
+    assert run["status"] == "success"
+    assert [s["cmd_type"] for s in run["steps"]] == [0, 1, 99]
+    assert run["steps"][0]["items_json"]
+
+
+def test_delete_modem_copy(env) -> None:
+    poller, store, fake = env
+    poller.cycle_once(force_full=True)
+    _total, rows = store.list_messages(instance="modem-1", box="inbox", limit=1)
+    target = rows[0]
+    assert target["present_on_modem"] == 1
+    cmd_id = enqueue(
+        store, "delete_modem_copy", {"message_id": target["id"]}
+    )
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd_id)["status"] == "success"
+    assert fake.get_sms_count("inbox") == 2
+    archived = store.get_message(target["id"])
+    assert archived["present_on_modem"] == 0  # archive row remains

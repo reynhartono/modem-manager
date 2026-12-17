@@ -10,8 +10,12 @@ from modem_manager.adapters.base import (
     DeviceInfo,
     Message,
     ModemAdapter,
+    ModemError,
     SignalInfo,
+    StkRunResult,
+    StkStep,
     TrafficStat,
+    UssdPollResult,
     _check_box,
 )
 
@@ -44,6 +48,10 @@ class FakeAdapter(ModemAdapter):
         supports_inbox=True,
         supports_outbox=True,
         supports_draft=True,
+        supports_send=True,
+        supports_delete=True,
+        supports_ussd=True,
+        supports_stk=True,
         needs_username=False,
     )
 
@@ -64,10 +72,13 @@ class FakeAdapter(ModemAdapter):
                      "26/01/03,09:00:00+08", 1767249300, True),
             ],
             "draft": [
-                _msg("50021", "draft", "+15550001004", "fake draft",
+                _msg("50021", "draft", "+155****1004", "fake draft",
                      "26/01/03,09:30:00+08", 1767251100, True),
             ],
         }
+        self.sent: list[tuple[list[str], str]] = []
+        self._ussd_dialog_open = False
+        self._ussd_content = ""
 
     def check_health(self) -> DeviceInfo:
         return DeviceInfo(model="FakeModem 3000", firmware="FAKE 1.0.0")
@@ -92,3 +103,85 @@ class FakeAdapter(ModemAdapter):
         msgs = self._boxes[_check_box(box)]
         start = (page - 1) * page_size
         return msgs[start:start + page_size]
+
+    # -- Phase 3 write paths (deterministic fake behavior) ---------------------
+    def send_sms(self, phone_numbers, message):
+        recipients = list(phone_numbers)
+        self.sent.append((recipients, message))
+        self._boxes["sent"].append(
+            _msg(
+                f"fake-{9000 + len(self.sent)}", "sent", recipients[0], message,
+                "26/01/03,12:00:00+08", 1767258000, True,
+            )
+        )
+        return []
+
+    def delete_message(self, modem_index):
+        for box in self._boxes.values():
+            for i, msg in enumerate(box):
+                if msg.modem_index == modem_index:
+                    del box[i]
+                    return []
+        raise ModemError("fake modem index not found")
+
+    def ussd_send(self, code):
+        if code.startswith("*"):
+            self._ussd_dialog_open = True
+            self._ussd_content = "Fake menu: 1) Balance 2) Help"
+        elif self._ussd_dialog_open and code.strip() == "1":
+            self._ussd_content = "Fake balance: 0.00"
+        elif self._ussd_dialog_open:
+            self._ussd_content = "Fake unknown option"
+        return []
+
+    def ussd_reply(self, text):
+        return self.ussd_send(text)
+
+    def ussd_poll(self):
+        if not self._ussd_dialog_open:
+            return UssdPollResult(has_dialog=False, content="")
+        content = self._ussd_content
+        if content.startswith(("Fake balance", "Fake unknown")):
+            self._ussd_dialog_open = False
+            return UssdPollResult(has_dialog=False, content=content)
+        return UssdPollResult(has_dialog=True, content=content)
+
+    def ussd_release(self):
+        self._ussd_dialog_open = False
+        self._ussd_content = ""
+        return []
+
+    def run_stk(self, script):
+        steps = [
+            StkStep(
+                seq=0, cmd_type=0, cmd_type_name="SetupMenu", cmd_index=0,
+                text="Fake STK", items=["Balance", "Help"],
+            )
+        ]
+        if not script:
+            steps[0].response_sent = {"Result": 0}
+            steps.append(StkStep(seq=1, cmd_type=99, cmd_type_name="EndSession", cmd_index=1))
+            return StkRunResult(status="success", steps=steps)
+        first = script[0]
+        if first.get("action") != "select":
+            return StkRunResult(status="error", steps=steps, error_detail="fake: first step must select")
+        value = first.get("value")
+        items = ["Balance", "Help"]
+        index = None
+        if isinstance(value, int) and not isinstance(value, bool):
+            index = value if 1 <= value <= len(items) else None
+        elif isinstance(value, str):
+            for i, item in enumerate(items, start=1):
+                if item.casefold() == value.strip().casefold():
+                    index = i
+        if index is None:
+            return StkRunResult(status="error", steps=steps, error_detail="fake: select target not in menu")
+        steps[0].response_sent = {"CmdType": 0, "Result": 1, "Data": index}
+        steps.append(
+            StkStep(
+                seq=1, cmd_type=1, cmd_type_name="DisplayText", cmd_index=1,
+                text="Fake balance: 0.00", response_sent={"Result": 1},
+            )
+        )
+        steps.append(StkStep(seq=2, cmd_type=99, cmd_type_name="EndSession", cmd_index=2))
+        return StkRunResult(status="success", steps=steps)

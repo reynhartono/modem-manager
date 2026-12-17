@@ -50,13 +50,11 @@ def test_absent_flip_on_full_sync_only(poller) -> None:
     assert sum(r["present_on_modem"] for r in rows) == 2
 
 
-def test_command_queue_skeleton_marks_unsupported(poller) -> None:
+def test_unknown_command_type_marks_unsupported(poller) -> None:
     poller_obj, store, _fake = poller
     cmd_id, _created = store.enqueue_command(
-        "modem-1", "sms_send",
-        {"to": "+15550001001", "message": "later"},
-        idempotency_key="k1",
+        "modem-1", "bogus_type", {}, idempotency_key="k1"
     )
     assert poller_obj.process_commands_once() == 1
     cmd = store.get_command(cmd_id)
-    assert cmd["status"] == "unsupported"  # Phase 3 wires execution
+    assert cmd["status"] == "unsupported"

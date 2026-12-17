@@ -722,13 +722,15 @@ class Store:
         return int(row["n"])
 
     # -- USSD runs ----------------------------------------------------------------
-    def create_ussd_run(self, instance_id: str, code: str, source: str = "api") -> int:
+    def create_ussd_run(
+        self, instance_id: str, code: str, source: str = "api", status: str = "running"
+    ) -> int:
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO ussd_runs "
                 "(instance_id, code, status, source, started_at) "
-                "VALUES (?, ?, 'running', ?, ?)",
-                (instance_id, code, source, _now()),
+                "VALUES (?, ?, ?, ?, ?)",
+                (instance_id, code, status, source, _now()),
             )
             self._conn.commit()
             return int(cur.lastrowid)

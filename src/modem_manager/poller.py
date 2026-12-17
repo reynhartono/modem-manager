@@ -36,6 +36,8 @@ class PollSettings:
     full_sync_seconds: int = 300
     page_size: int = 50
     signal_retention_days: int = 30
+    send_spacing_seconds: int = 5
+    ussd_timeout_seconds: int = 120
 
 
 class ModemPoller:
@@ -158,6 +160,13 @@ class ModemPoller:
     def process_commands_once(self) -> int:
         processed = 0
         for cmd in self.store.next_queued_commands(self.instance_id, limit=5):
+            if cmd["type"] == "sms_send" and not self._send_spacing_ok():
+                break  # head-of-line: spacing enforced, retry next cycle
+            if (
+                cmd["type"] == "ussd_start"
+                and self.store.running_ussd_run(self.instance_id) is not None
+            ):
+                break  # one active USSD dialog per instance (serialized)
             processed += 1
             try:
                 result = self._execute_command(cmd)
@@ -177,10 +186,227 @@ class ModemPoller:
                 self.store.update_command(cmd["id"], "success", result=result)
         return processed
 
-    def _execute_command(self, cmd: dict[str, Any]) -> dict[str, Any]:
-        raise NotSupportedError(
-            f"command type {cmd['type']!r} not implemented in this phase"
+    def _send_spacing_ok(self) -> bool:
+        return (
+            time.monotonic() - self._last_send_at
+            >= self.settings.send_spacing_seconds
         )
+
+    def _store_captures(self, captures: list | None) -> list[int]:
+        return [
+            self.store.store_capture(self.instance_id, cap)
+            for cap in (captures or [])
+        ]
+
+    def _execute_command(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        ctype = cmd["type"]
+        payload = json.loads(cmd["payload_json"] or "{}")
+        caps = self.adapter.capabilities
+        if ctype == "sms_send":
+            if not caps.supports_send:
+                raise NotSupportedError("adapter cannot send SMS")
+            return self._cmd_sms_send(cmd, payload)
+        if ctype == "ussd_start":
+            if not caps.supports_ussd:
+                raise NotSupportedError("adapter has no USSD")
+            return self._cmd_ussd_start(cmd, payload)
+        if ctype == "ussd_reply":
+            if not caps.supports_ussd:
+                raise NotSupportedError("adapter has no USSD")
+            return self._cmd_ussd_reply(cmd, payload)
+        if ctype == "ussd_release":
+            if not caps.supports_ussd:
+                raise NotSupportedError("adapter has no USSD")
+            return self._cmd_ussd_release(cmd, payload)
+        if ctype == "stk_run":
+            if not caps.supports_stk:
+                raise NotSupportedError("adapter has no SIM Toolkit")
+            return self._cmd_stk_run(cmd, payload)
+        if ctype == "delete_modem_copy":
+            if not caps.supports_delete:
+                raise NotSupportedError("adapter cannot delete messages")
+            return self._cmd_delete_modem_copy(cmd, payload)
+        raise NotSupportedError(f"command type {ctype!r} not implemented")
+
+    # -- command handlers -------------------------------------------------------
+    def _cmd_sms_send(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        to = payload.get("to")
+        recipients = [to] if isinstance(to, str) else list(to or [])
+        message = str(payload.get("message") or "")
+        if not recipients or not message:
+            raise ModemError("sms_send missing recipients or message")
+        capture_ids = self._store_captures(
+            self.adapter.send_sms(recipients, message)
+        )
+        self._last_send_at = time.monotonic()
+        self.store.audit(
+            "api", "sms_send", "success",
+            instance_id=self.instance_id,
+            target=f"command:{cmd['id']}",
+            detail=json.dumps(
+                {"recipients": len(recipients), "capture_ids": capture_ids}
+            ),
+        )
+        try:
+            self.sync_box_once("sent", full=False)
+        except Exception:
+            pass  # sent-box archive catches up on the next sync regardless
+        return {"recipients": len(recipients), "capture_ids": capture_ids}
+
+    def _cmd_ussd_start(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        code = str(payload.get("code") or "")
+        if not code:
+            raise ModemError("ussd_start missing code")
+        run_id = payload.get("run_id")
+        if run_id is None:
+            run_id = self.store.create_ussd_run(self.instance_id, code)
+            steps: list[dict[str, Any]] = []
+            capture_ids: list[int] = []
+        else:
+            run = self.store.get_ussd_run(int(run_id))
+            if run is None:
+                raise ModemError("ussd run not found")
+            steps = json.loads(run["steps_json"] or "[]")
+            capture_ids = json.loads(run["capture_ids"] or "[]")
+        capture_ids = [*capture_ids, *self._store_captures(self.adapter.ussd_send(code))]
+        steps.append({"type": "send", "text": code, "ts": int(time.time())})
+        self.store.update_ussd_run(
+            int(run_id), status="running", steps=steps, capture_ids=capture_ids
+        )
+        self.store.update_command(cmd["id"], "running", run_id=int(run_id))
+        self.poll_ussd_once()
+        return {"run_id": int(run_id)}
+
+    def _cmd_ussd_reply(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        run_id = int(payload.get("run_id") or 0)
+        text = str(payload.get("text") or "")
+        run = self.store.get_ussd_run(run_id)
+        if run is None or run["status"] != "running":
+            raise ModemError("ussd run not active")
+        capture_ids = json.loads(run["capture_ids"] or "[]")
+        capture_ids += self._store_captures(self.adapter.ussd_reply(text))
+        steps = json.loads(run["steps_json"] or "[]")
+        steps.append({"type": "reply", "text": text, "ts": int(time.time())})
+        self.store.update_ussd_run(run_id, steps=steps, capture_ids=capture_ids)
+        self.poll_ussd_once()
+        return {"run_id": run_id}
+
+    def _cmd_ussd_release(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        run_id = int(payload.get("run_id") or 0)
+        run = self.store.get_ussd_run(run_id)
+        if run is None:
+            raise ModemError("ussd run not found")
+        capture_ids = json.loads(run["capture_ids"] or "[]")
+        try:
+            capture_ids += self._store_captures(self.adapter.ussd_release())
+        except Exception:
+            pass
+        self.store.update_ussd_run(
+            run_id, status="released", capture_ids=capture_ids, finished=True
+        )
+        return {"run_id": run_id}
+
+    def poll_ussd_once(self) -> int | None:
+        """Advance the active USSD dialog (if any) by one poll."""
+        run = self.store.running_ussd_run(self.instance_id)
+        if run is None:
+            return None
+        run_id = int(run["id"])
+        steps = json.loads(run["steps_json"] or "[]")
+        capture_ids = json.loads(run["capture_ids"] or "[]")
+        if int(time.time()) - int(run["started_at"]) > self.settings.ussd_timeout_seconds:
+            try:
+                capture_ids += self._store_captures(self.adapter.ussd_release())
+            except Exception:
+                pass
+            self.store.update_ussd_run(
+                run_id, status="timeout", steps=steps,
+                capture_ids=capture_ids, finished=True,
+            )
+            self.store.audit(
+                "poller", "ussd_timeout", "timeout",
+                instance_id=self.instance_id, target=f"ussd_run:{run_id}",
+            )
+            return run_id
+        try:
+            result = self.adapter.ussd_poll()
+        except ModemError as exc:
+            self.store.update_ussd_run(
+                run_id, error_detail=type(exc).__name__
+            )
+            return run_id
+        capture_ids += self._store_captures(result.captures)
+        if result.content:
+            steps.append(
+                {"type": "result", "text": result.content, "ts": int(time.time())}
+            )
+        if not result.has_dialog:
+            self.store.update_ussd_run(
+                run_id, status="success", steps=steps,
+                final_text=result.content or None,
+                capture_ids=capture_ids, finished=True,
+            )
+            self.store.audit(
+                "poller", "ussd_finish", "success",
+                instance_id=self.instance_id, target=f"ussd_run:{run_id}",
+            )
+        else:
+            self.store.update_ussd_run(
+                run_id, steps=steps, capture_ids=capture_ids
+            )
+        return run_id
+
+    def _cmd_stk_run(self, cmd: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        script = payload.get("script") or []
+        run_id = payload.get("run_id")
+        if run_id is None:
+            run_id = self.store.create_stk_run(self.instance_id, script)
+        run_id = int(run_id)
+        result = self.adapter.run_stk(script)
+        for step in result.steps:
+            self.store.add_stk_step(
+                run_id, step.seq, step.cmd_type, step.cmd_type_name,
+                step.cmd_index, step.text or None, step.items or None,
+                step.response_sent, step.raw_capture, self.instance_id,
+            )
+        self.store.finish_stk_run(run_id, result.status, result.error_detail)
+        self.store.audit(
+            "api", "stk_run", result.status,
+            instance_id=self.instance_id, target=f"command:{cmd['id']}",
+            detail=json.dumps({"run_id": run_id, "steps": len(result.steps)}),
+        )
+        return {
+            "run_id": run_id,
+            "status": result.status,
+            "steps": len(result.steps),
+        }
+
+    def _cmd_delete_modem_copy(
+        self, cmd: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        message_id = payload.get("message_id")
+        row = (
+            self.store.get_message(int(message_id))
+            if message_id is not None
+            else None
+        )
+        if row is None:
+            raise ModemError("message not found")
+        capture_ids = self._store_captures(
+            self.adapter.delete_message(str(row["modem_index"]))
+        )
+        self.store.set_present_by_modem_index(
+            self.instance_id, str(row["modem_index"]), False
+        )
+        self.store.audit(
+            "api", "delete_modem_copy", "success",
+            instance_id=self.instance_id, target=f"message:{message_id}",
+        )
+        return {
+            "message_id": int(message_id),
+            "modem_index": str(row["modem_index"]),
+            "capture_ids": capture_ids,
+        }
 
     # -- cycle / loop -------------------------------------------------------------
     def cycle_once(self, force_full: bool = False) -> dict[str, Any]:
@@ -214,6 +440,10 @@ class ModemPoller:
                 summary["full_sync"] = {"error": type(exc).__name__}
         try:
             summary["commands_processed"] = self.process_commands_once()
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+        try:
+            self.poll_ussd_once()
         except Exception as exc:
             errors.append(type(exc).__name__)
         self.store.record_poll(
