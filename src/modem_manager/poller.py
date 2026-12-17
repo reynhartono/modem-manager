@@ -29,6 +29,30 @@ from .config import (
 from .store import Store, content_hash
 
 
+def _oldest_first_key(msg) -> tuple[str, int, str, str]:
+    """Deterministic chronological key for fetched messages (oldest first).
+
+    Mirrors the store's modem-date derivation (epoch, ISO-like raw, Huawei
+    ``YY/MM/DD,HH:MM:SS`` raw) so upsert order never depends on the order
+    the modem happens to return pages in.
+    """
+    raw = msg.modem_date_raw or ""
+    epoch = getattr(msg, "modem_date_epoch", None)
+    if epoch is not None:
+        date_key = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch))
+    elif len(raw) >= 19 and raw[4] == "-" and raw[7] == "-":
+        date_key = raw[:19]
+    elif len(raw) >= 17 and raw[2] == "/" and raw[5] == "/" and raw[8] == ",":
+        date_key = f"20{raw[0:2]}-{raw[3:5]}-{raw[6:8]} {raw[9:17]}"
+    else:
+        date_key = raw
+    try:
+        index_key = int(msg.modem_index)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        index_key = 0
+    return (date_key, index_key, msg.phone or "", msg.content or "")
+
+
 @dataclass
 class PollSettings:
     sms_seconds: int = 60
@@ -129,6 +153,11 @@ class ModemPoller:
             if len(messages) < self.settings.page_size:
                 break
             page += 1
+        # Deterministic oldest-first upsert: sort the fetched sweep before
+        # stamping/upserting so the result never depends on modem page
+        # order. If a sync is cut short mid-upsert, the stamped prefix is
+        # always the oldest segment, never a random subset.
+        fetched.sort(key=_oldest_first_key)
         # Register a batch only when this sync found a message the archive has
         # never seen; otherwise create no batch row and leave stamps alone.
         has_new = any(

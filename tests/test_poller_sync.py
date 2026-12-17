@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fake_adapter import FakeAdapter
+from fake_adapter import FakeAdapter, _msg
 from modem_manager.poller import ModemPoller, PollSettings
 from modem_manager.store import Store
 
@@ -29,6 +29,30 @@ def test_no_batch_registered_without_new_messages(poller) -> None:
     assert batch_count() == 1
     poller.cycle_once(force_full=True)  # nothing new on the modem
     assert batch_count() == 1
+
+
+def test_sync_upserts_oldest_first_regardless_of_modem_order(poller) -> None:
+    poller, store, fake = poller
+    # Modem returns pages newest-scrambled (page_size=2 in the fixture);
+    # the archive must still be stamped oldest-first, deterministically.
+    fake._boxes["inbox"] = [
+        _msg("40003", "inbox", "+628001", "third", "2025-03-01 10:00:00", None, True),
+        _msg("40001", "inbox", "+628002", "first", "2025-01-01 10:00:00", None, True),
+        _msg("40002", "inbox", "+628003", "second", "2025-02-01 10:00:00", None, True),
+    ]
+    poller.cycle_once(force_full=True)
+    with store._lock:
+        dates = [
+            row[0]
+            for row in store._conn.execute(
+                "SELECT modem_date_raw FROM messages WHERE box = 'inbox' ORDER BY id"
+            ).fetchall()
+        ]
+    assert dates == [
+        "2025-01-01 10:00:00",
+        "2025-02-01 10:00:00",
+        "2025-03-01 10:00:00",
+    ]
 
 
 def test_full_sync_not_due_again_immediately(poller) -> None:
