@@ -571,6 +571,7 @@ class Store:
                         "count": int(row["count"]),
                         "unread": int(row["unread"] or 0),
                         "last_at": int(row["last_at"]),
+                        "last_modem_at": row["last_modem_at"],
                         "last_preview": preview,
                     }
                 )

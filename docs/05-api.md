@@ -33,7 +33,7 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
   (excluded from list responses by default — size).
 - `GET /conversations?instance=&phone=&q=&limit=&offset=` — archive grouped by
   (instance, peer number), latest batch first then modem date:
-  `{instance_id, phone, count, unread, last_at, last_preview}` (preview truncated server-side).
+  `{instance_id, phone, count, unread, last_at, last_modem_at, last_preview}` (preview truncated server-side).
 
 ### Send / modem actions (queued to the owning poller)
 

@@ -45,21 +45,20 @@
         <div><h1>Messages</h1></div>
         <button class="btn ghost" id="conv-new" type="button">+ New message</button>
       </div>
-      <div class="msg-layout">
-        <div class="conv-pane card">
+      <div class="msg-box card">
+        <div class="conv-pane">
           <div class="pane-head"><h2>Conversations</h2><span class="muted tiny" id="conv-count"></span></div>
           <div class="filter-row">
             <select id="conv-filter-instance" aria-label="Filter by modem"></select>
           </div>
           <input id="msg-search" type="search" placeholder="Search number or content…">
           <div id="conv-list"></div>
-          <button class="btn ghost block" id="conv-more" type="button" hidden>Load more</button>
         </div>
-        <div class="thread-pane card">
+        <div class="thread-pane">
           <div id="thread-head" class="thread-head muted">Select a conversation, or start a new message</div>
-          <button class="btn ghost block" id="thread-older" type="button" hidden>↑ Load older messages</button>
           <div id="thread-body" class="thread-body"></div>
           <div id="msg-detail" class="detail" hidden>
+            <button type="button" class="btn ghost detail-close" id="detail-close" title="Close" aria-label="Close details">×</button>
             <div class="detail-meta" id="detail-meta"></div>
             <p id="detail-content"></p>
             <div class="detail-actions">
@@ -71,7 +70,7 @@
           <form id="compose-form" class="compose">
             <select id="compose-instance" aria-label="Send from modem"></select>
             <input id="compose-to" placeholder="Receiver number">
-            <input id="compose-text" placeholder="Type a message…">
+            <textarea id="compose-text" rows="1" placeholder="Type a message…"></textarea>
             <button class="btn primary" type="submit">Send</button>
           </form>
         </div>

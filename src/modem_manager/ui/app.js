@@ -20,6 +20,9 @@ let convTotal = 0;
 let convQuery = "";
 let convFilterInstance = "";
 let convLoaded = false;
+let convLoading = false;
+let threadLoading = false;
+const drafts = {}; // unsent compose text, keyed by conversation (or __new__)
 let activeThread = null; // {instance, phone} | null (null = composing new)
 let threadMsgs = [];     // ascending for display
 let threadOffset = 0;
@@ -63,6 +66,20 @@ function fmtTime(epoch) {
 function fmtClock(epoch) {
   if (!epoch) return "—";
   return new Date(epoch * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function fmtConvDate(conv) {
+  const raw = conv.last_modem_at;
+  if (typeof raw === "string" && raw) {
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 16);
+    const m = raw.match(/^(\d{2})\/(\d{2})\/(\d{2}),(\d{2}):(\d{2})/);
+    if (m) return `20${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+  }
+  if (conv.last_at) {
+    const d = new Date(conv.last_at * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  return "";
 }
 function fmtBytes(n) {
   if (n == null) return "—";
@@ -235,38 +252,54 @@ async function loadDashboard() {
 
 /* ---------------- Messages: conversations (paged, grouped) ---------------- */
 function conversationKey(c) { return `${c.instance_id}|${c.phone}`; }
+function composeKey() {
+  return activeThread ? `${activeThread.instance}|${activeThread.phone}` : "__new__";
+}
 function isActiveConv(c) {
   return activeThread && c.instance_id === activeThread.instance && c.phone === activeThread.phone;
 }
 
 async function loadConversations(reset) {
-  if (reset) { convOffset = 0; }
-  const params = new URLSearchParams({ limit: String(CONV_PAGE), offset: String(convOffset) });
-  if (convQuery) params.set("q", convQuery);
-  if (convFilterInstance) params.set("instance", convFilterInstance);
-  const data = await api(`/conversations?${params}`);
-  convTotal = data.total;
-  const list = $("conv-list");
-  if (reset) list.innerHTML = "";
-  for (const conv of data.conversations) {
-    const btn = document.createElement("button");
-    btn.className = "conv" + (isActiveConv(conv) ? " active" : "");
-    btn.dataset.key = conversationKey(conv);
-    const digits = String(conv.phone).replace(/\D/g, "");
-    btn.innerHTML = `<span class="avatar">${esc(digits.slice(-2) || "•")}</span>
-      <span class="meta">
-        <span class="top"><span class="phone" title="${esc(conv.phone)}">${esc(conv.phone)}</span><span class="inst">${esc(conv.instance_id)}</span></span>
-        <span class="prev" title="${esc(conv.last_preview)}">${esc(conv.last_preview)}</span>
-      </span>
-      ${conv.unread ? `<span class="unread">${conv.unread}</span>` : ""}`;
-    btn.onclick = () => openThread(conv.instance_id, conv.phone);
-    list.appendChild(btn);
+  if (convLoading) return;
+  convLoading = true;
+  let fetched = 0;
+  try {
+    if (reset) { convOffset = 0; }
+    const params = new URLSearchParams({ limit: String(CONV_PAGE), offset: String(convOffset) });
+    if (convQuery) params.set("q", convQuery);
+    if (convFilterInstance) params.set("instance", convFilterInstance);
+    const data = await api(`/conversations?${params}`);
+    convTotal = data.total;
+    fetched = data.conversations.length;
+    const list = $("conv-list");
+    if (reset) list.innerHTML = "";
+    for (const conv of data.conversations) {
+      const btn = document.createElement("button");
+      btn.className = "conv" + (isActiveConv(conv) ? " active" : "");
+      btn.dataset.key = conversationKey(conv);
+      const digits = String(conv.phone).replace(/\D/g, "");
+      btn.innerHTML = `<span class="avatar">${esc(digits.slice(-2) || "•")}</span>
+        <span class="meta">
+          <span class="top"><span class="phone" title="${esc(conv.phone)}">${esc(conv.phone)}</span></span>
+          <span class="prev" title="${esc(conv.last_preview)}">${esc(conv.last_preview)}</span>
+          <span class="conv-sub"><span class="conv-date">${esc(fmtConvDate(conv))}</span><span class="inst">${esc(conv.instance_id)}</span></span>
+        </span>
+        ${conv.unread ? `<span class="unread">${conv.unread}</span>` : ""}`;
+      btn.onclick = () => openThread(conv.instance_id, conv.phone);
+      list.appendChild(btn);
+    }
+    convOffset += fetched;
+    convLoaded = true;
+    $("conv-count").textContent = `${Math.min(convOffset, convTotal)} / ${convTotal}`;
+    if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">No conversations${convQuery ? " match the search" : " yet"}.</p>`;
+  } finally {
+    convLoading = false;
   }
-  convOffset += data.conversations.length;
-  convLoaded = true;
-  $("conv-count").textContent = `${Math.min(convOffset, convTotal)} / ${convTotal}`;
-  $("conv-more").hidden = convOffset >= convTotal;
-  if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">No conversations${convQuery ? " match the search" : " yet"}.</p>`;
+  // Infinite scroll fill: keep paging until the list actually overflows.
+  if (fetched && convOffset < convTotal) {
+    const list = $("conv-list");
+    if (list.scrollHeight <= list.clientHeight + 1) await loadConversations(false);
+  }
 }
 
 /* ---------------- Messages: thread (paged, latest first from API) ---------------- */
@@ -276,9 +309,9 @@ function renderThread(scrollBottom) {
   body.innerHTML = threadMsgs.map((m) => {
     const dir = m.box === "sent" ? "out" : "in";
     const when = fmtClock(m.modem_date_epoch ?? m.first_seen_at);
-    return `<div class="bubble ${dir}${m.box === "draft" ? " draft" : ""}${selectedMsg === m.id ? " selected" : ""}" data-msg="${m.id}">${esc(m.content)}<span class="t">${esc(m.box)} · ${esc(m.modem_date || "")} · ${when}</span></div>`;
+    return `<div class="msg-row ${dir}"><div class="bubble ${dir}${m.box === "draft" ? " draft" : ""}${selectedMsg === m.id ? " selected" : ""}" data-msg="${m.id}">${esc(m.content)}<span class="t">${esc(m.box)} · ${esc(m.modem_date || "")} · ${when}</span></div><button type="button" class="bubble-btn" data-msg="${m.id}" title="Message details" aria-label="Message details">ⓘ</button></div>`;
   }).join("") || `<p class="muted">No messages in this thread yet.</p>`;
-  body.querySelectorAll(".bubble").forEach((el) => {
+  body.querySelectorAll(".bubble-btn").forEach((el) => {
     el.onclick = () => selectMessage(Number(el.dataset.msg));
   });
   if (scrollBottom) body.scrollTop = body.scrollHeight;
@@ -286,23 +319,35 @@ function renderThread(scrollBottom) {
 }
 
 async function loadThreadPage(reset) {
-  if (!activeThread) return;
-  if (reset) { threadOffset = 0; threadMsgs = []; msgById = new Map(); selectedMsg = null; hideDetail(); }
-  const params = new URLSearchParams({
-    instance: activeThread.instance, phone: activeThread.phone,
-    limit: String(THREAD_PAGE), offset: String(threadOffset),
-  });
-  const data = await api(`/messages?${params}`);
-  threadTotal = data.total;
-  const pageAsc = [...data.messages].reverse(); // API is latest-first; display oldest→newest
-  for (const m of pageAsc) msgById.set(m.id, m);
-  threadMsgs = reset ? pageAsc : [...pageAsc, ...threadMsgs];
-  threadOffset += data.messages.length;
-  $("thread-older").hidden = threadOffset >= threadTotal;
-  renderThread(reset);
+  if (!activeThread || threadLoading) return;
+  threadLoading = true;
+  let fetched = 0;
+  try {
+    if (reset) { threadOffset = 0; threadMsgs = []; msgById = new Map(); selectedMsg = null; hideDetail(); }
+    const params = new URLSearchParams({
+      instance: activeThread.instance, phone: activeThread.phone,
+      limit: String(THREAD_PAGE), offset: String(threadOffset),
+    });
+    const data = await api(`/messages?${params}`);
+    threadTotal = data.total;
+    fetched = data.messages.length;
+    const pageAsc = [...data.messages].reverse(); // API is latest-first; display oldest→newest
+    for (const m of pageAsc) msgById.set(m.id, m);
+    threadMsgs = reset ? pageAsc : [...pageAsc, ...threadMsgs];
+    threadOffset += fetched;
+    renderThread(reset);
+  } finally {
+    threadLoading = false;
+  }
+  // Fill-from-bottom: keep prepending older pages until content overflows.
+  if (fetched && threadOffset < threadTotal) {
+    const body = $("thread-body");
+    if (body.scrollHeight <= body.clientHeight + 1) await loadThreadPage(false);
+  }
 }
 
 async function openThread(instance, phone) {
+  drafts[composeKey()] = $("compose-text").value;
   activeThread = { instance, phone };
   document.querySelectorAll(".conv").forEach((el) => {
     el.classList.toggle("active", el.dataset.key === `${instance}|${phone}`);
@@ -310,28 +355,40 @@ async function openThread(instance, phone) {
   $("thread-head").textContent = `${phone} · via ${instance}`;
   $("thread-head").classList.remove("muted");
   const to = $("compose-to");
-  to.value = phone; to.readOnly = true; to.title = "Replies go to this thread's number";
+  to.value = phone;
   const sel = $("compose-instance");
-  sel.value = instance; sel.disabled = true;
+  sel.value = instance;
+  $("compose-form").classList.add("reply-mode");
+  $("compose-text").value = drafts[composeKey()] || "";
+  $("compose-text").style.height = "auto";
+  $("compose-text").dispatchEvent(new Event("input"));
   try { await loadThreadPage(true); } catch (err) { toast(err.message); }
 }
 
 function startNewMessage() {
+  drafts[composeKey()] = $("compose-text").value;
   activeThread = null;
   selectedMsg = null;
   threadMsgs = []; threadOffset = 0; threadTotal = 0;
   document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));
   $("thread-head").textContent = "New message";
-  $("thread-older").hidden = true;
   $("thread-body").innerHTML = `<p class="muted">Pick the sending modem and type a receiver number.</p>`;
   hideDetail();
   const to = $("compose-to");
   to.value = ""; to.readOnly = false;
   $("compose-instance").disabled = false;
+  $("compose-form").classList.remove("reply-mode");
+  $("compose-text").value = drafts[composeKey()] || "";
+  $("compose-text").style.height = "auto";
+  $("compose-text").dispatchEvent(new Event("input"));
   $("compose-text").focus();
 }
 
-function hideDetail() { $("msg-detail").hidden = true; selectedMsg = null; }
+function hideDetail() {
+  $("msg-detail").hidden = true;
+  selectedMsg = null;
+  document.querySelectorAll(".bubble.selected").forEach((el) => el.classList.remove("selected"));
+}
 
 async function selectMessage(id) {
   selectedMsg = id;
@@ -500,16 +557,45 @@ function wireEvents() {
       try { await loadConversations(true); } catch (err) { toast(err.message); }
     }, 300);
   });
-  $("conv-more").onclick = async () => { try { await loadConversations(false); } catch (err) { toast(err.message); } };
+  $("conv-list").addEventListener("scroll", () => {
+    const el = $("conv-list");
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) {
+      loadConversations(false).catch((err) => toast(err.message));
+    }
+  });
+  $("thread-body").addEventListener("scroll", () => {
+    const el = $("thread-body");
+    if (el.scrollTop <= 40 && threadOffset < threadTotal) {
+      loadThreadPage(false).catch((err) => toast(err.message));
+    }
+  });
   $("conv-new").onclick = startNewMessage;
+  $("detail-close").onclick = () => hideDetail();
   $("conv-filter-instance").onchange = async (e) => {
     convFilterInstance = e.target.value;
     try { await loadConversations(true); } catch (err) { toast(err.message); }
   };
-  $("thread-older").onclick = async () => { try { await loadThreadPage(false); } catch (err) { toast(err.message); } };
+  const composeText = $("compose-text");
+  composeText.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      $("compose-form").requestSubmit();
+    }
+  });
+  composeText.addEventListener("input", () => {
+    composeText.style.height = "auto";
+    // scrollHeight excludes borders; height is border-box, so add them back
+    // or the content area ends up shorter than the content (false overflow).
+    const borders = composeText.offsetHeight - composeText.clientHeight;
+    composeText.style.height = `${composeText.scrollHeight + borders}px`;
+    composeText.classList.toggle(
+      "scrollable", composeText.scrollHeight > composeText.clientHeight + 2
+    );
+  });
   $("compose-form").onsubmit = async (ev) => {
     ev.preventDefault();
     const message = $("compose-text").value.trim();
+    const draftKey = composeKey();
     if (!message) return;
     const instance = activeThread ? activeThread.instance : $("compose-instance").value;
     const to = activeThread ? activeThread.phone : $("compose-to").value.trim();
@@ -523,6 +609,9 @@ function wireEvents() {
         }),
       });
       $("compose-text").value = "";
+      $("compose-text").style.height = "auto";
+      $("compose-text").classList.remove("scrollable");
+      delete drafts[draftKey];
       toast(`Queued as command ${res.command_id} — waiting for the poller…`);
       await pollCommand(res.command_id, "Send");
       await loadConversations(true);
