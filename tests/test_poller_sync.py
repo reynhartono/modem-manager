@@ -16,6 +16,13 @@ def poller(tmp_path):
     return ModemPoller(store, fake, PollSettings(page_size=2)), store, fake
 
 
+def test_full_sync_not_due_again_immediately(poller) -> None:
+    poller, _store, _fake = poller
+    poller.cycle_once(force_full=True)
+    summary = poller.cycle_once()
+    assert "full_sync" not in summary
+
+
 def test_full_sync_archives_all_boxes(poller) -> None:
     poller_obj, store, _fake = poller
     summary = poller_obj.cycle_once(force_full=True)

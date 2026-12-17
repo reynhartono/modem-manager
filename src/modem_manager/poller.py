@@ -63,7 +63,9 @@ class ModemPoller:
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
-                self._last_full_sync_at = float(state["last_full_sync_at"])
+                # sync_state stores epoch; the cadence below runs on monotonic.
+                age = max(0.0, time.time() - float(state["last_full_sync_at"]))
+                self._last_full_sync_at = time.monotonic() - age
             if state.get("last_count_json"):
                 try:
                     self._last_counts = json.loads(state["last_count_json"])
@@ -443,7 +445,7 @@ class ModemPoller:
             summary["sms_check"] = {"error": type(exc).__name__}
         full_due = (
             force_full
-            or now_epoch - self._last_full_sync_at >= self.settings.full_sync_seconds
+            or now_mono - self._last_full_sync_at >= self.settings.full_sync_seconds
         )
         if full_due:
             try:
