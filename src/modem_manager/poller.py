@@ -58,6 +58,7 @@ class ModemPoller:
         self._last_counts: dict[str, int] = {}
         self._last_send_at = 0.0
         self.error_counts: dict[str, int] = {}
+        self.number: str | None = None  # optional SIM MSISDN for display (config number_env)
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
@@ -492,7 +493,9 @@ def build_pollers_from_config(
             inst.brand, inst.id,
             url=inst.url, username=inst.username, password=inst.password,
         )
-        pollers.append(ModemPoller(store, adapter, settings))
+        poller = ModemPoller(store, adapter, settings)
+        poller.number = inst.number
+        pollers.append(poller)
     return pollers
 
 

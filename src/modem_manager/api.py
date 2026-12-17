@@ -212,6 +212,7 @@ def create_app(
                     "brand": poller.adapter.slug,
                     "model": info.get("model"),
                     "firmware": info.get("firmware"),
+                    "number": getattr(poller, "number", None),
                     "capabilities": asdict(poller.adapter.capabilities),
                     "up": up,
                     "last_poll_at": last_poll_at,
@@ -294,13 +295,18 @@ def create_app(
     @app.get("/conversations")
     def conversations(
         instance: str | None = None,
+        q: str | None = None,
         limit: int = 50,
+        offset: int = 0,
         _auth: bool = Depends(require_auth),
     ) -> dict[str, Any]:
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
         return {
+            "total": store.conversations_total(instance=instance, q=q),
             "conversations": store.conversations(
-                instance=instance, limit=max(1, min(limit, 500))
-            )
+                instance=instance, q=q, limit=limit, offset=offset
+            ),
         }
 
     @app.post("/messages/{message_id}/delete-modem-copy")

@@ -37,6 +37,41 @@ def make_message(**overrides) -> Message:
     return Message(**kwargs)
 
 
+def test_conversations_grouped_by_instance_paged_and_searchable(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    store.upsert_message(
+        "modem-1",
+        make_message(content="same number, modem one", modem_date_raw="2026-07-19 01:00:00"),
+    )
+    store.upsert_message(
+        "modem-2",
+        make_message(content="same number, modem two", modem_date_raw="2026-07-19 02:00:00"),
+    )
+    store.upsert_message(
+        "modem-1",
+        make_message(
+            phone="+15550002002", content="second thread",
+            modem_date_raw="2026-07-19 03:00:00", modem_index="40002",
+        ),
+    )
+    convs = store.conversations()
+    assert store.conversations_total() == 3
+    keys = {(c["instance_id"], c["phone"]) for c in convs}
+    assert keys == {
+        ("modem-1", "+15550001001"),
+        ("modem-2", "+15550001001"),
+        ("modem-1", "+15550002002"),
+    }
+    by_key = {(c["instance_id"], c["phone"]): c for c in convs}
+    assert by_key[("modem-1", "+15550001001")]["last_preview"] == "same number, modem one"
+    assert by_key[("modem-2", "+15550001001")]["last_preview"] == "same number, modem two"
+    assert by_key[("modem-1", "+15550001001")]["unread"] == 1
+    assert len(store.conversations(limit=2, offset=2)) == 1
+    found = store.conversations(q="modem two")
+    assert [(c["instance_id"], c["phone"]) for c in found] == [("modem-2", "+15550001001")]
+    store.close()
+
+
 def test_capture_dedupe(tmp_path) -> None:
     store = Store(tmp_path / "t.db")
     first = store.store_capture("modem-1", CAP)

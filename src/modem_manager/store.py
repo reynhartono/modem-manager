@@ -396,38 +396,82 @@ class Store:
             ).fetchall()
         return total, [dict(r) for r in rows]
 
+    def _conversation_where(
+        self, instance: str | None, q: str | None
+    ) -> tuple[str, list[Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if instance:
+            clauses.append("instance_id=?")
+            params.append(instance)
+        if q:
+            clauses.append(
+                "(phone LIKE ? OR EXISTS (SELECT 1 FROM messages m2 "
+                "WHERE m2.instance_id = messages.instance_id "
+                "AND m2.phone = messages.phone AND m2.content LIKE ?))"
+            )
+            params += [f"%{q}%", f"%{q}%"]
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where, params
+
     def conversations(
-        self, instance: str | None = None, limit: int = 50
+        self,
+        instance: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
-        where = "WHERE instance_id=?" if instance else ""
-        params = [instance] if instance else []
+        """Conversation groups keyed by (instance, counterpart number).
+
+        Latest activity first; preview and unread are per group, never
+        mixed across modems that happen to share a correspondent.
+        """
+        where, params = self._conversation_where(instance, q)
         with self._lock:
             rows = self._conn.execute(
                 f"""
-                SELECT phone, COUNT(*) AS count, MAX(first_seen_at) AS last_at
+                SELECT instance_id, phone, COUNT(*) AS count,
+                       MAX(first_seen_at) AS last_at,
+                       SUM(CASE WHEN read=0 AND present_on_modem=1
+                                THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
-                GROUP BY phone ORDER BY last_at DESC LIMIT ?
+                GROUP BY instance_id, phone
+                ORDER BY last_at DESC, phone ASC LIMIT ? OFFSET ?
                 """,
-                [*params, limit],
+                [*params, limit, offset],
             ).fetchall()
-        out = []
-        for row in rows:
-            with self._lock:
+            out = []
+            for row in rows:
                 preview_row = self._conn.execute(
-                    "SELECT content FROM messages WHERE phone=? "
+                    "SELECT content FROM messages "
+                    "WHERE instance_id=? AND phone=? "
                     "ORDER BY first_seen_at DESC, id DESC LIMIT 1",
-                    (row["phone"],),
+                    (row["instance_id"], row["phone"]),
                 ).fetchone()
-            preview = preview_row["content"][:80] if preview_row else ""
-            out.append(
-                {
-                    "phone": row["phone"],
-                    "count": int(row["count"]),
-                    "last_at": int(row["last_at"]),
-                    "last_preview": preview,
-                }
-            )
+                preview = preview_row["content"][:80] if preview_row else ""
+                out.append(
+                    {
+                        "instance_id": row["instance_id"],
+                        "phone": row["phone"],
+                        "count": int(row["count"]),
+                        "unread": int(row["unread"] or 0),
+                        "last_at": int(row["last_at"]),
+                        "last_preview": preview,
+                    }
+                )
         return out
+
+    def conversations_total(
+        self, instance: str | None = None, q: str | None = None
+    ) -> int:
+        where, params = self._conversation_where(instance, q)
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT COUNT(*) AS n FROM (SELECT 1 FROM messages {where} "
+                "GROUP BY instance_id, phone)",
+                params,
+            ).fetchone()
+        return int(row["n"])
 
     def archived_counts(self, instance_id: str) -> dict[str, int]:
         with self._lock:
