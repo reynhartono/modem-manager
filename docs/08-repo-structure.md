@@ -34,7 +34,7 @@ Packaged layout with a per-brand `adapters/` package:
   Dockerfile
   docker-compose.example.yml   # placeholders; real wiring lives in operator IaC
   src/modem_sms_archive/
-    __main__.py        # entrypoint: config → pollers + API
+    __main__.py        # entrypoint: config → pollers + API + UI
     config.py          # YAML + env-ref resolution, secret masking
     adapters/
       base.py          # ModemAdapter ABC, canonical types, errors, helpers
@@ -46,7 +46,8 @@ Packaged layout with a per-brand `adapters/` package:
       tplink.py        # planned, spike-gated
     store.py           # SQLite: migrations, upserts, queries, VACUUM INTO
     poller.py          # per-instance loop, session ownership, command queue
-    api.py             # FastAPI: REST + Alertmanager webhook + health
+    api.py             # FastAPI: REST + Alertmanager webhook + health + UI hosting/auth
+    ui/                  # static single-page UI (HTML/JS/CSS, no build step)
     metrics.py         # Prometheus exposition from poller cache/store
     backup.py          # snapshot, checksum, copy, restore-test drill
   tests/

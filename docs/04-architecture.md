@@ -5,7 +5,8 @@ thread; everything else is served from poller-owned state.
 
 ```text
                     ┌─────────────────────────────┐
-  scripts / HA ───▶ │ REST API (token auth)       │──┐
+  browser (UI) ───▶ │ REST API (token auth)       │
+  scripts / HA ───▶ │                             │──┐
   Alertmanager ───▶ │  ├─ POST /sms/send          │  │ command queue
                     │  ├─ POST /ussd              │  ▼
                     │  └─ POST /webhooks/alertmgr │ ┌──────────────────────┐
@@ -35,6 +36,13 @@ thread; everything else is served from poller-owned state.
 - **API:** transport only. Validates token + input, enqueues commands to
   the owning poller, serves archive queries and cached status. Never calls
   adapters directly (invariant 2, `AGENTS.md`).
+- **Web UI:** static single-page app served by the API process at `/`
+  (vanilla JS + minimal CSS, no build step). It consumes only this REST
+  API (browser login: API token → httpOnly session cookie) — it never
+  talks to a modem, holds modem credentials, or bypasses the poller
+  queue. Pages: dashboard, messages (archive search/threading/send),
+  USSD console, STK browser, instance status. LAN-only, same token auth
+  as the API (decision D14).
 - **Metrics:** rendered from poller cache + store counters into Prometheus
   exposition format (`docs/06-metrics-grafana.md`). Scrapes never trigger
   modem traffic.
@@ -63,9 +71,9 @@ env refs, or a missing API token are startup-fatal with a clear message
   placeholders only.
 - LAN/VLAN reachability: the host must route to each modem's management
   network. Placement is an operator decision documented at deploy time.
-- Reverse-proxy exposure: none by default. If a UI is ever added (optional,
-  roadmap Phase 5), it sits behind the operator's existing authenticated
-  LAN proxy — never public.
+- Reverse-proxy exposure: none by default. The web UI is LAN-only behind
+  the operator's existing authenticated LAN proxy if proxied at all —
+  never public (messages contain OTPs/PII).
 
 ## Failure behavior
 

@@ -57,6 +57,9 @@ in the same change.
     project actually depends on (dependencies are credit + provenance).
     Do not mention projects that were merely inspiration, prior art, or
     evaluated-and-rejected — design docs stand on their own reasoning.
+11. **UI is an API client only.** The web UI never talks to a modem,
+    never holds modem credentials, and never bypasses the poller queue.
+    If it needs a modem operation, the API gets an endpoint first.
 
 ## Naming
 

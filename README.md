@@ -1,14 +1,18 @@
 # modem-sms-archive
 
-Vendor-agnostic LTE modem tooling built around three jobs:
+Vendor-agnostic LTE modem tooling built around four jobs:
 
 1. **Archive SMS durably** — poll every configured modem/router, copy inbox +
    sent messages into our own SQLite archive, back it up off-host nightly.
    The archive survives SIM/modem storage being wiped or the modem replaced.
 2. **Programmable API** — a small token-authenticated REST API to send SMS,
    run USSD codes, and query the archive/status. Scripts, automations, and
-   Alertmanager can drive it; no human-facing SMS panel is the point.
-3. **Grafana-stack citizen** — Prometheus `/metrics` (signal, traffic, SMS
+   Alertmanager can drive it.
+3. **Replacement modem UI** — a small LAN web UI served by the app itself
+   (dashboard, archived messages, send, USSD console, STK browser) that
+   replaces the modem's stock interface for communications tasks. It is a
+   client of the API above, never a second path to the modem.
+4. **Grafana-stack citizen** — Prometheus `/metrics` (signal, traffic, SMS
    counts, poll health) plus a dashboard + alert-rule design that drops into
    an existing Prometheus/Grafana stack.
 
@@ -28,6 +32,9 @@ planned behind the same interface.
 - Not a public/hosted SMS gateway. LAN-only, single-operator.
 - No public exposure of the API or any UI (messages contain OTPs/PII).
 - No modem firmware modification, band locking, or AT-console features in v1.
+- No router-admin clone: Wi-Fi settings, PIN management, firmware, and
+  reboot stay in the modem's stock UI. Our UI covers communications
+  (SMS/USSD/STK/status) only.
 - No second poller/session owner per modem (see invariants in `AGENTS.md`).
 
 ## Docs map
@@ -48,7 +55,8 @@ planned behind the same interface.
 
 ## Stack lean (planned, Phase 1+)
 
-- Python 3.11+, FastAPI for API + metrics, `prometheus-client`
+- Python 3.11+, FastAPI for API + metrics + web UI (single-page, vanilla
+  JS against the REST API; no frontend build step), `prometheus-client`
 - [`huawei-lte-api`](https://github.com/Salamek/huawei-lte-api) for the Huawei HiLink adapter
 - SQLite (WAL) on local disk for the archive
 - Single container, deployed LAN-only by the operator (real hostnames/ports

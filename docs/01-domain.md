@@ -47,8 +47,10 @@ never a reason to drop content. (Locked default, D-questions Q5.)
 Some carriers/networks expose USSD only as an SMS-mediated dialog. Adapters
 surface whatever their firmware supports; if USSD is unsupported the run is
 recorded as `error` with the adapter's message — the audit trail still
-records the attempt. Interactive multi-step continuation (reply to a menu)
-is Phase 3 scope; v1 USSD is single-shot send → poll result → release.
+records the attempt. Interactive multi-step continuation (reply to a menu,
+Phase 3) runs as a session on the owning poller — send → step → reply… →
+release within the carrier timeout; single-shot codes are the one-step
+case (see `docs/05-api.md`, decision D9).
 
 ### StkRun / StkStep (scripted STK sessions; `supports_stk` adapters only)
 

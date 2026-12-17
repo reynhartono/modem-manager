@@ -14,6 +14,11 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
 - `GET /metrics` — Prometheus exposition (`docs/06-metrics-grafana.md`).
 - `GET /modems` — configured instances: `{id, brand, model, firmware,
   capabilities {...}, up, last_poll_at}`. No credentials, ever.
+- Web UI (same origin, `GET /`) — the replacement modem UI: dashboard,
+  messages, USSD console, STK browser (see `docs/04-architecture.md`
+  § Web UI). Browser login exchanges the API token for an httpOnly
+  session cookie; API clients keep using `Authorization: Bearer`. The UI
+  talks only to this API — never to a modem directly.
 
 ### Messages (archive-backed)
 
