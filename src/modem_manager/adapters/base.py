@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 Box = Literal["inbox", "sent", "draft"]
 BOXES: tuple[str, ...] = ("inbox", "sent", "draft")
@@ -47,6 +47,7 @@ class Capabilities:
     supports_inbox: bool = True
     supports_outbox: bool = False
     supports_draft: bool = False
+    supports_send: bool = False
     supports_mark_read: bool = False
     supports_delete: bool = False
     supports_ussd: bool = False
@@ -100,6 +101,36 @@ class TrafficStat:
 
 
 @dataclass
+class UssdPollResult:
+    """One USSD dialog poll: content waiting + whether dialog is active."""
+
+    has_dialog: bool
+    content: str = ""
+    captures: list[RawCapture] = field(default_factory=list)
+
+
+@dataclass
+class StkStep:
+    """One proactive-command exchange in a scripted STK run (docs/01)."""
+
+    seq: int
+    cmd_type: int | None
+    cmd_type_name: str
+    cmd_index: int | None = None
+    text: str = ""
+    items: list[str] = field(default_factory=list)
+    response_sent: dict[str, Any] | None = None
+    raw_capture: RawCapture | None = None
+
+
+@dataclass
+class StkRunResult:
+    status: str  # success | timeout | error | blocked_cmdtype
+    steps: list[StkStep] = field(default_factory=list)
+    error_detail: str | None = None
+
+
+@dataclass
 class DeviceInfo:
     model: str | None = None
     firmware: str | None = None
@@ -142,6 +173,35 @@ class ModemAdapter(ABC):
     def get_traffic(self) -> TrafficStat:
         """Cumulative counter snapshot. Default: unsupported."""
         raise NotSupportedError(f"adapter '{self.slug}' has no traffic counter")
+
+    # -- Phase 3 write paths (default: unsupported) ----------------------------
+    def send_sms(self, phone_numbers: list[str], message: str) -> list[RawCapture]:
+        """Send an SMS; returns captures for audit. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' cannot send SMS")
+
+    def delete_message(self, modem_index: str) -> list[RawCapture]:
+        """Delete the modem-side copy only. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' cannot delete messages")
+
+    def ussd_send(self, code: str) -> list[RawCapture]:
+        """Start a USSD dialog. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no USSD")
+
+    def ussd_poll(self) -> UssdPollResult:
+        """Poll the active USSD dialog once. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no USSD")
+
+    def ussd_reply(self, text: str) -> list[RawCapture]:
+        """Reply inside an active USSD dialog. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no USSD")
+
+    def ussd_release(self) -> list[RawCapture]:
+        """Release/abandon the active USSD dialog. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no USSD")
+
+    def run_stk(self, script: list[dict[str, Any]]) -> StkRunResult:
+        """Execute a scripted SIM Toolkit traversal. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no SIM Toolkit")
 
     def close(self) -> None:
         """Release the modem session. Default: nothing to release."""

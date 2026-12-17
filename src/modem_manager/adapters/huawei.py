@@ -25,7 +25,7 @@ logging.getLogger("huawei_lte_api").setLevel(logging.WARNING)
 import requests  # noqa: E402
 from huawei_lte_api.Client import Client  # noqa: E402
 from huawei_lte_api.Connection import Connection  # noqa: E402
-from huawei_lte_api.enums.sms import BoxTypeEnum, SortTypeEnum  # noqa: E402
+from huawei_lte_api.enums.sms import BoxTypeEnum, SortTypeEnum, TextModeEnum  # noqa: E402
 from huawei_lte_api.exceptions import (  # noqa: E402
     LoginErrorInvalidCredentialsException,
     LoginErrorUsernamePasswordModifyException,
@@ -44,7 +44,10 @@ from .base import (  # noqa: E402
     RawCapture,
     SessionExpiredError,
     SignalInfo,
+    StkRunResult,
+    StkStep,
     TrafficStat,
+    UssdPollResult,
     _check_box,
 )
 
@@ -79,6 +82,16 @@ _COUNT_KEYS = {
     "draft": ("localdraft", "simdraft", "draftcount", "draft"),
 }
 _NUMBER_RE = re.compile(r"\s*(-?\d+(?:\.\d+)?)")
+
+# STK proactive-command names (firmware stk.js g_stk_cmd_type) and the
+# safety-blocked set: these are never auto-answered (docs/02 § SIM Toolkit).
+_STK_CMD_NAMES = {
+    0: "SetupMenu", 1: "DisplayText", 2: "GetInkey", 3: "GetInput",
+    4: "SetupCall", 5: "PlayTone", 6: "SelItem", 7: "Refresh",
+    8: "SendSs", 9: "SendSms", 10: "SendUssd", 11: "LaunchBrowser",
+    12: "IdleModeText", 99: "EndSession",
+}
+_STK_BLOCKED = frozenset({4, 5, 7, 8, 9, 10, 11})
 _MESSAGE_RE = re.compile(r"<Message>.*?</Message>", re.DOTALL)
 _TZ_SHORT_RE = re.compile(r"([+-]\d{2})$")
 
@@ -149,10 +162,11 @@ class HuaweiAdapter(ModemAdapter):
         supports_inbox=True,
         supports_outbox=True,
         supports_draft=True,
+        supports_send=True,
         supports_mark_read=False,
-        supports_delete=False,
-        supports_ussd=False,
-        supports_stk=False,
+        supports_delete=True,
+        supports_ussd=True,
+        supports_stk=True,
         needs_username=True,
     )
 
@@ -395,6 +409,289 @@ class HuaweiAdapter(ModemAdapter):
     def _slice_messages(body: str) -> list[str]:
         """Byte-exact <Message> element slices, in document order."""
         return _MESSAGE_RE.findall(body or "")
+
+    # -- Phase 3: send / delete ------------------------------------------------
+    def send_sms(self, phone_numbers: list[str], message: str) -> list[RawCapture]:
+        mode = TextModeEnum.SEVEN_BIT if message.isascii() else TextModeEnum.UCS2
+        _result, caps = self._call(
+            lambda: self._client.sms.send_sms(
+                list(phone_numbers), message, text_mode=mode
+            )
+        )
+        return caps
+
+    def delete_message(self, modem_index: str) -> list[RawCapture]:
+        try:
+            index: int | str = int(modem_index)
+        except (TypeError, ValueError):
+            index = modem_index
+        _result, caps = self._call(
+            lambda: self._client.sms.delete_sms(index)  # type: ignore[arg-type]
+        )
+        return caps
+
+    # -- Phase 3: USSD ------------------------------------------------------------
+    def ussd_send(self, code: str) -> list[RawCapture]:
+        # Payload shape mirrors firmware ussd.js sendCommonByUssd
+        # ({content, codeType, timeout}); codeType 0 = string code.
+        payload = OrderedDict(
+            [("content", code), ("codeType", 0), ("timeout", "")]
+        )
+        _result, caps = self._call(
+            lambda: self._connection.post_get("ussd/send", payload)
+        )
+        return caps
+
+    def ussd_reply(self, text: str) -> list[RawCapture]:
+        return self.ussd_send(text)
+
+    def ussd_poll(self) -> UssdPollResult:
+        status, status_caps = self._call(lambda: self._client.ussd.status())
+        got, get_caps = self._call(lambda: self._client.ussd.get())
+        content = got.get("content") or ""
+        if not isinstance(content, str):
+            content = str(content)
+        # Firmware: result 1 = dialog active, 0 = no dialog (ussd.js).
+        return UssdPollResult(
+            has_dialog=str(status.get("result", "")).strip() == "1",
+            content=content.strip(),
+            captures=[*status_caps, *get_caps],
+        )
+
+    def ussd_release(self) -> list[RawCapture]:
+        _result, caps = self._call(lambda: self._connection.get("ussd/release"))
+        return caps
+
+    # -- Phase 3: scripted SIM Toolkit ---------------------------------------------
+    @staticmethod
+    def _stk_payload(cmd_type, cmd_index, result, data_type, data,
+                     menu_level, page_index, page_size, is_jump_page):
+        return OrderedDict(
+            [
+                ("CmdType", cmd_type),
+                ("CmdIndex", cmd_index),
+                ("Result", result),
+                ("DataType", data_type),
+                ("Data", data),
+                ("MenuLevel", menu_level),
+                ("PageIndex", page_index),
+                ("ReadCount", page_size),
+                ("IsJumpPage", is_jump_page),
+            ]
+        )
+
+    def _stk_post(self, endpoint: str, payload: Any):
+        result, caps = self._call(
+            lambda: self._connection.post_get(endpoint, payload)
+        )
+        return result, self._last_capture(caps, endpoint)
+
+    @staticmethod
+    def _stk_parse(resp: dict[str, Any]):
+        cmd_type = _as_int(resp.get("CmdType"))
+        cmd_index = _as_int(resp.get("CmdIndex"))
+        data = resp.get("STKData")
+        items: list[str] = []
+        text = ""
+        if isinstance(data, dict):
+            field = data.get("Field")
+            entries: list[Any] = []
+            if isinstance(field, list):
+                entries = field
+            elif isinstance(field, dict):
+                entries = [field]
+            names: list[str] = []
+            for entry in entries:
+                if isinstance(entry, dict):
+                    names.append(str(entry.get("Name", "")))
+                elif entry is not None:
+                    names.append(str(entry))
+            if names:
+                text = names[0]  # Field[0] is the menu title (stk.js)
+                items = names[1:]
+            for key in ("Text", "Data", "Name", "Title"):
+                value = data.get(key)
+                if isinstance(value, str) and value:
+                    text = value
+                    break
+        elif isinstance(data, str):
+            text = data
+        if not text:
+            for key in ("Text", "Data"):
+                value = resp.get(key)
+                if isinstance(value, str) and value:
+                    text = value
+                    break
+        return cmd_type, cmd_index, text, items
+
+    @staticmethod
+    def _stk_resolve_select(value: Any, items: list[str]) -> int | None:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if 1 <= value <= len(items) else None
+        text = str(value).strip()
+        for idx, item in enumerate(items, start=1):
+            if item == text:
+                return idx
+        folded = text.casefold()
+        for idx, item in enumerate(items, start=1):
+            if item.casefold() == folded:
+                return idx
+        return None
+
+    def run_stk(self, script: list[dict[str, Any]]) -> StkRunResult:
+        """Scripted STK traversal (docs/02): select/input/display-ack only.
+
+        Any other proactive command aborts as `blocked_cmdtype` with the
+        transcript preserved; a blocked command is never answered.
+        """
+        for i, step in enumerate(script):
+            if not isinstance(step, dict) or step.get("action") not in (
+                "select", "input", "back",
+            ):
+                return StkRunResult("error", [], f"invalid script step {i}")
+            if step["action"] in ("select", "input") and "value" not in step:
+                return StkRunResult("error", [], f"script step {i} missing value")
+        steps: list[StkStep] = []
+        try:
+            cfg, _cap = self.stk_config()
+            cfg_inner = cfg.get("config", cfg) if isinstance(cfg, dict) else {}
+            if not isinstance(cfg_inner, dict):
+                cfg_inner = {}
+            if str(cfg_inner.get("enable", "")).strip() not in ("1", "true", "True"):
+                return StkRunResult("error", steps, "STK not enabled on unit")
+            page_size = _as_int(cfg_inner.get("page_size")) or 9
+        except Exception as exc:
+            detail = f"{type(exc).__name__}:{getattr(exc, 'code', '')}".rstrip(":")
+            return StkRunResult("error", steps, detail)
+
+        depth = 255  # stk.js init: 255 = "no current menu"
+        backed = False
+        pending_iter = iter(script)
+        pending = next(pending_iter, None)
+        seq = 0
+        try:
+            resp, cap = self._stk_post(
+                "stk/stk-get-main",
+                self._stk_payload(0, 0, 15, 0, 0, 255, 1, page_size, 0),
+            )
+            for _ in range(60):
+                cmd_type, cmd_index, text, items = self._stk_parse(resp)
+                name = (
+                    _STK_CMD_NAMES.get(cmd_type, "Unknown")
+                    if cmd_type is not None
+                    else "Unknown"
+                )
+                step_rec = StkStep(
+                    seq=seq, cmd_type=cmd_type, cmd_type_name=name,
+                    cmd_index=cmd_index, text=text, items=items, raw_capture=cap,
+                )
+                steps.append(step_rec)
+                seq += 1
+                if cmd_type is None:
+                    return StkRunResult("error", steps, "unparseable STK response")
+                if cmd_type == 99:  # EndSession
+                    return StkRunResult("success", steps)
+                if cmd_type in (0, 6):  # SetupMenu / SelItem
+                    if depth == 255:
+                        depth = 0
+                    elif backed:
+                        backed = False
+                    else:
+                        depth += 1
+                    if pending is None:
+                        end_payload = self._stk_payload(
+                            cmd_type, cmd_index or 0, 0, 15, 0, depth, 1,
+                            page_size, 0 if depth == 255 else 1,
+                        )
+                        step_rec.response_sent = dict(end_payload)
+                        endpoint = (
+                            "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub"
+                        )
+                        try:
+                            self._stk_post(endpoint, end_payload)
+                        except Exception:
+                            pass  # session may already be closed
+                        return StkRunResult("success", steps)
+                    action = pending.get("action")
+                    if action == "back":
+                        if depth == 0:
+                            return StkRunResult(
+                                "error", steps, "script back at main menu"
+                            )
+                        back_payload = self._stk_payload(
+                            cmd_type, cmd_index or 0, 3, 0, 0, depth, 1,
+                            page_size, 0 if depth == 1 else 1,
+                        )
+                        step_rec.response_sent = dict(back_payload)
+                        endpoint = (
+                            "stk/stk-get-main" if depth == 1 else "stk/stk-get-sub"
+                        )
+                        depth -= 1
+                        backed = True
+                        pending = next(pending_iter, None)
+                        resp, cap = self._stk_post(endpoint, back_payload)
+                        continue
+                    if action != "select":
+                        return StkRunResult(
+                            "error", steps,
+                            f"script action {action!r} cannot answer a menu",
+                        )
+                    value = pending.get("value")
+                    index = self._stk_resolve_select(value, items)
+                    if index is None:
+                        return StkRunResult(
+                            "error", steps,
+                            f"select target not in menu: {value!r}"[:200],
+                        )
+                    sel_payload = self._stk_payload(
+                        cmd_type, cmd_index or 0, 1, 0, index, depth, 1,
+                        page_size, 1,
+                    )
+                    step_rec.response_sent = dict(sel_payload)
+                    pending = next(pending_iter, None)
+                    resp, cap = self._stk_post("stk/stk-get-sub", sel_payload)
+                    continue
+                if cmd_type in (1, 12):  # DisplayText / IdleModeText: ack
+                    ack = self._stk_payload(
+                        cmd_type, cmd_index or 0, 1, 15, 0, depth, 1,
+                        page_size, 0 if depth == 255 else 1,
+                    )
+                    step_rec.response_sent = dict(ack)
+                    endpoint = (
+                        "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub"
+                    )
+                    resp, cap = self._stk_post(endpoint, ack)
+                    continue
+                if cmd_type in (2, 3):  # GetInkey / GetInput
+                    if pending is None or pending.get("action") != "input":
+                        return StkRunResult(
+                            "error", steps,
+                            "STK expects input but script has no input step",
+                        )
+                    inp = self._stk_payload(
+                        cmd_type, cmd_index or 0, 1, 1,
+                        str(pending.get("value", "")), depth, 1, page_size,
+                        0 if depth == 255 else 1,
+                    )
+                    step_rec.response_sent = dict(inp)
+                    pending = next(pending_iter, None)
+                    endpoint = (
+                        "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub"
+                    )
+                    resp, cap = self._stk_post(endpoint, inp)
+                    continue
+                # Blocked (SetupCall/PlayTone/Refresh/SendSs/SendSms/SendUssd/
+                # LaunchBrowser) or unknown: never answer it.
+                return StkRunResult(
+                    "blocked_cmdtype", steps,
+                    f"blocked CmdType {cmd_type} ({name})",
+                )
+            return StkRunResult("timeout", steps, "STK iteration limit reached")
+        except Exception as exc:
+            detail = f"{type(exc).__name__}:{getattr(exc, 'code', '')}".rstrip(":")
+            return StkRunResult("error", steps, detail)
 
     def close(self) -> None:
         closer = getattr(self._connection, "close", None)
