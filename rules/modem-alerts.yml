@@ -1,0 +1,43 @@
+groups:
+  - name: modem-manager
+    rules:
+      - alert: ModemDown
+        expr: modem_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modem {{ $labels.instance }} is down"
+          description: "modem_up has been 0 for over 2 minutes (last poll failing or stale)."
+      - alert: ModemWeakSignal
+        expr: modem_signal_rsrp_dbm < -115
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Modem {{ $labels.instance }} signal is weak"
+          description: "RSRP has been below -115 dBm for over 15 minutes."
+      - alert: ModemPollStale
+        expr: time() - modem_poll_last_success_timestamp_seconds > 600
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Modem {{ $labels.instance }} poller is stale"
+          description: "No successful poll in over 10 minutes."
+      - alert: ModemSmsStorageHigh
+        expr: modem_storage_used_ratio > 0.85
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Modem {{ $labels.instance }} SMS storage is nearly full"
+          description: "Modem SMS storage ratio above 0.85 for over 1 hour; incoming SMS may stop being stored."
+      - alert: ModemBackupStale
+        expr: time() - modem_backup_last_success_timestamp_seconds > 129600
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "modem-manager backup is stale"
+          description: "No successful archive snapshot in over 36 hours."

@@ -1,0 +1,21 @@
+# modem-manager — example compose (placeholders only).
+# Real wiring lives in the operator's stack IaC: point env_file at the
+# host's real .env (absolute path), put ARCHIVE_DB_PATH=/data/... and
+# BACKUP_DIR=/backups inside it, and bind the port on the LAN only.
+services:
+  modem-manager:
+    build: .
+    image: modem-manager:local
+    container_name: modem-manager
+    env_file:
+      - /absolute/path/to/modem-manager/.env
+    ports:
+      - "8090:8090"
+    volumes:
+      - modem-manager-data:/data
+      - modem-manager-backups:/backups
+    restart: unless-stopped
+
+volumes:
+  modem-manager-data:
+  modem-manager-backups:

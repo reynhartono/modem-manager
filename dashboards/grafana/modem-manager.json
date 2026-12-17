@@ -1,0 +1,122 @@
+{
+  "title": "modem-manager",
+  "uid": "modem-manager",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "query": "label_values(modem_up, instance)",
+        "current": { "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Modem up",
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [{ "expr": "modem_up{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 2, "type": "stat", "title": "Signal bars",
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [{ "expr": "modem_signal_bars{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 3, "type": "stat", "title": "Unread SMS (inbox, on modem)",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [{ "expr": "modem_sms_unread{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 4, "type": "stat", "title": "Seconds since last poll",
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [{ "expr": "time() - modem_poll_last_success_timestamp_seconds{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 5, "type": "stat", "title": "Seconds since last backup",
+      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [{ "expr": "time() - modem_backup_last_success_timestamp_seconds", "legendFormat": "backup" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Signal (dBm / dB)",
+      "gridPos": { "x": 20, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "expr": "modem_signal_rsrp_dbm{instance=~\"$instance\"}", "legendFormat": "RSRP {{instance}}" },
+        { "expr": "modem_signal_rsrq_db{instance=~\"$instance\"}", "legendFormat": "RSRQ {{instance}}" },
+        { "expr": "modem_signal_sinr_db{instance=~\"$instance\"}", "legendFormat": "SINR {{instance}}" },
+        { "expr": "modem_signal_rssi_dbm{instance=~\"$instance\"}", "legendFormat": "RSSI {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list" } }
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Month bytes (cumulative, resets at rollover)",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"up\"}", "legendFormat": "up {{instance}}" },
+        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"down\"}", "legendFormat": "down {{instance}}" },
+        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"total\"}", "legendFormat": "total {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list" } }
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Archived vs on-modem inbox messages",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "expr": "modem_sms_archived{instance=~\"$instance\",box=\"inbox\"}", "legendFormat": "archived {{instance}}" },
+        { "expr": "modem_sms_inbox_on_modem{instance=~\"$instance\"}", "legendFormat": "on modem {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list" } }
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "Poll errors rate",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "expr": "sum by (instance, class) (increase(modem_poll_errors_total{instance=~\"$instance\"}[5m]))", "legendFormat": "{{instance}} {{class}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list" } }
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Sends / USSD / STK rate",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "expr": "increase(modem_sms_sent_total{instance=~\"$instance\"}[1h])", "legendFormat": "sms sent {{instance}}" },
+        { "expr": "increase(modem_ussd_runs_total{instance=~\"$instance\",result=\"success\"}[1h])", "legendFormat": "ussd ok {{instance}}" },
+        { "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"success\"}[1h])", "legendFormat": "stk ok {{instance}}" },
+        { "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"blocked_cmdtype\"}[1h])", "legendFormat": "stk blocked {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list" } }
+    }
+  ]
+}
