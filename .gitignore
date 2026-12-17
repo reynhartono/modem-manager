@@ -4,6 +4,13 @@ config.yaml
 config.local.yaml
 router_config.json
 secrets.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.log
+*.bak
+*.orig
 
 # Archive DB and backups
 *.db
