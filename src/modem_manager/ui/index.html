@@ -10,7 +10,6 @@
 <div id="login-view" class="login-wrap">
   <form id="login-form" class="card login-card">
     <h1>modem-manager</h1>
-    <p class="muted">Enter the API token to sign in. It is exchanged for a session cookie; the token itself is never stored by this page.</p>
     <input id="login-token" type="password" placeholder="API token" autocomplete="current-password">
     <button class="btn primary block" type="submit">Sign in</button>
     <p id="login-error" class="error"></p>
@@ -19,13 +18,13 @@
 
 <div id="app-view" class="shell" hidden>
   <aside class="side">
-    <div class="brand"><span class="logo">M</span><span>modem-manager</span></div>
+    <div class="brand"><span class="logo"><i data-lucide="signal"></i></span><span>modem-manager</span></div>
     <nav class="nav">
-      <button data-tab="dashboard" class="nav-btn active"><span>▦</span>Dashboard</button>
-      <button data-tab="messages" class="nav-btn"><span>✉</span>Messages<span class="badge" id="unread-badge" hidden>0</span></button>
-      <button data-tab="ussd" class="nav-btn"><span>⌨</span>USSD console</button>
-      <button data-tab="stk" class="nav-btn"><span>▣</span>SIM Toolkit</button>
-      <button data-tab="status" class="nav-btn"><span>◉</span>Status</button>
+      <button data-tab="dashboard" class="nav-btn active"><i data-lucide="layout-grid"></i>Dashboard</button>
+      <button data-tab="messages" class="nav-btn"><i data-lucide="mail"></i>Messages<span class="badge" id="unread-badge" hidden>0</span></button>
+      <button data-tab="ussd" class="nav-btn"><i data-lucide="terminal"></i>USSD console</button>
+      <button data-tab="stk" class="nav-btn"><i data-lucide="cpu"></i>SIM Toolkit</button>
+      <button data-tab="status" class="nav-btn"><i data-lucide="activity"></i>Status</button>
     </nav>
     <div class="side-modems">
       <div class="side-label">Modems</div>
@@ -36,7 +35,7 @@
 
   <main class="main">
     <section id="tab-dashboard" class="tab">
-      <div class="pagehead"><div><h1>Dashboard</h1><p class="sub">Live status per modem</p></div></div>
+      <div class="pagehead"><div><h1>Dashboard</h1></div></div>
       <div id="dash-grid" class="grid"></div>
     </section>
 
@@ -51,25 +50,25 @@
           <div class="filter-row">
             <select id="conv-filter-instance" aria-label="Filter by modem"></select>
           </div>
-          <input id="msg-search" type="search" placeholder="Search number or content…">
+          <input id="msg-search" type="search" placeholder="Search number or text…">
           <div id="conv-list"></div>
         </div>
         <div class="thread-pane">
-          <div id="thread-head" class="thread-head muted">Select a conversation, or start a new message</div>
+          <div id="thread-head" class="thread-head muted">Nothing selected</div>
           <div id="thread-body" class="thread-body"></div>
           <div id="msg-detail" class="detail" hidden>
             <button type="button" class="btn ghost detail-close" id="detail-close" title="Close" aria-label="Close details">×</button>
             <div class="detail-meta" id="detail-meta"></div>
             <p id="detail-content"></p>
             <div class="detail-actions">
-              <button class="btn ghost" id="detail-raw-btn" type="button">Show raw capture</button>
-              <button class="btn ghost danger" id="detail-delete-btn" type="button">Delete modem copy</button>
+              <button class="btn ghost" id="detail-raw-btn" type="button">Raw</button>
+              <button class="btn ghost danger" id="detail-delete-btn" type="button">Delete on modem</button>
             </div>
             <pre id="msg-raw" hidden></pre>
           </div>
           <form id="compose-form" class="compose">
             <select id="compose-instance" aria-label="Send from modem"></select>
-            <input id="compose-to" placeholder="Receiver number">
+            <input id="compose-to" placeholder="Number">
             <textarea id="compose-text" rows="1" placeholder="Type a message…"></textarea>
             <button class="btn primary" type="submit">Send</button>
           </form>
@@ -90,7 +89,7 @@
       </form>
       <div class="card ussd-card">
         <div id="ussd-log" class="term">
-          <div id="ussd-log-lines"><p class="muted">No session yet.</p></div>
+          <div id="ussd-log-lines"><p class="muted">No session.</p></div>
           <p id="ussd-spinner-line" class="spinner-line" hidden><span class="spinner"></span></p>
         </div>
         <form id="ussd-reply-form" class="ussd-reply-bar" hidden>
@@ -102,7 +101,7 @@
     </section>
 
     <section id="tab-stk" class="tab" hidden>
-      <div class="pagehead"><div><h1>SIM Toolkit</h1><p class="sub">Live SIM menu session</p></div></div>
+      <div class="pagehead"><div><h1>SIM Toolkit</h1></div></div>
       <div class="card">
         <label class="fld">Modem <select id="stk-instance"></select></label>
         <div class="row-end stk-session-bar">
@@ -126,7 +125,7 @@
           </div>
           <div class="row-end"><button class="btn ghost" id="stk-session-back" type="button">← Back</button></div>
         </div>
-        <p class="muted tiny" id="stk-session-hint">Start a session to browse the SIM menu live, like the modem's own UI. One session per modem; starting a new one ends the previous.</p>
+        <p class="muted tiny" id="stk-session-hint">One session at a time. Starting a new one ends the previous.</p>
       </div>
       <div id="stk-steps" class="card" style="margin-top:14px" hidden>
         <div id="stk-steps-lines"></div>
@@ -134,12 +133,14 @@
     </section>
 
     <section id="tab-status" class="tab" hidden>
-      <div class="pagehead"><div><h1>Status</h1><p class="sub">Instances, sync state, identity</p></div></div>
+      <div class="pagehead"><div><h1>Status</h1></div></div>
       <div id="status-bodies" class="grid"></div>
     </section>
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
+<!-- Icons: Lucide 0.469.0 (ISC), vendored file -->
+<script src="/static/lucide.min.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

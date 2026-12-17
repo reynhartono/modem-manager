@@ -199,7 +199,7 @@ async function loadDashboard() {
       `<div class="tbar ${cls}"><div class="lbl"><span>${lbl}</span><b>${fmtBytes(val)}</b></div><div class="track"><div class="fill" style="width:${val == null ? 0 : Math.round((val / maxBar) * 100)}%"></div></div></div>`;
     cards.push(`
       <div class="card span2">
-        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? "● up" : "○ down"}${inst.number ? ` · ${esc(inst.number)}` : ""}</span></div>
+        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}${inst.number ? ` · ${esc(inst.number)}` : ""}</span></div>
         <div class="signal-row">
           <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
           <div class="gauge">${gauge}</div>
@@ -279,7 +279,7 @@ async function loadConversations(reset) {
     convOffset += fetched;
     convLoaded = true;
     $("conv-count").textContent = `${Math.min(convOffset, convTotal)} / ${convTotal}`;
-    if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">No conversations${convQuery ? " match the search" : " yet"}.</p>`;
+    if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">${convQuery ? "No matches." : "No conversations."}</p>`;
   } finally {
     convLoading = false;
   }
@@ -297,8 +297,9 @@ function renderThread(scrollBottom) {
   body.innerHTML = threadMsgs.map((m) => {
     const dir = m.box === "sent" ? "out" : "in";
     const when = fmtClock(m.modem_date_epoch ?? m.first_seen_at);
-    return `<div class="msg-row ${dir}"><div class="bubble ${dir}${m.box === "draft" ? " draft" : ""}${selectedMsg === m.id ? " selected" : ""}" data-msg="${m.id}">${esc(m.content)}<span class="t">${esc(m.box)} · ${esc(m.modem_date || "")} · ${when}</span></div><button type="button" class="bubble-btn" data-msg="${m.id}" title="Message details" aria-label="Message details">ⓘ</button></div>`;
+    return `<div class="msg-row ${dir}"><div class="bubble ${dir}${m.box === "draft" ? " draft" : ""}${selectedMsg === m.id ? " selected" : ""}" data-msg="${m.id}">${esc(m.content)}<span class="t">${esc(m.box)} · ${esc(m.modem_date || "")} · ${when}</span></div><button type="button" class="bubble-btn" data-msg="${m.id}" title="Message details" aria-label="Message details"><i data-lucide="info"></i></button></div>`;
   }).join("") || `<p class="muted">No messages in this thread yet.</p>`;
+  if (window.lucide) lucide.createIcons({ attrs: { width: 14, height: 14, "stroke-width": 1.8 } });
   body.querySelectorAll(".bubble-btn").forEach((el) => {
     el.onclick = () => selectMessage(Number(el.dataset.msg));
   });
@@ -420,7 +421,7 @@ function startNewMessage() {
   threadMsgs = []; threadOffset = 0; threadTotal = 0;
   document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));
   $("thread-head").textContent = "New message";
-  $("thread-body").innerHTML = `<p class="muted">Pick the sending modem and type a receiver number.</p>`;
+  $("thread-body").innerHTML = `<p class="muted">Pick a modem and enter a number.</p>`;
   hideDetail();
   const to = $("compose-to");
   to.value = ""; to.readOnly = false;
@@ -456,7 +457,7 @@ async function selectMessage(id) {
     };
     $("detail-delete-btn").onclick = async () => {
       const res = await api(`/messages/${id}/delete-modem-copy`, { method: "POST", body: "{}" });
-      toast(`Delete modem copy queued as command ${res.command_id}`);
+      toast(`Delete queued (#${res.command_id}).`);
       hideDetail();
       if (activeThread) await loadThreadPage(true);
     };
@@ -472,7 +473,7 @@ async function pollCommand(commandId, label) {
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  toast(`${label} command ${commandId} still pending — check back in Messages.`);
+  toast(`${label} #${commandId} still running.`);
   return null;
 }
 
@@ -594,7 +595,7 @@ function renderStkSession(session) {
       const items = (s.items || []).map((item, i) => `<span class="stk-item-text">${i + 1}. ${esc(item)}</span>`).join("");
       return `<div class="stk-step"><b>#${esc(s.seq)} ${esc(s.cmd_type_name || s.cmd_type || "")}</b> — ${esc(s.text || "")}${items ? `<div class="stk-items">${items}</div>` : ""}</div>`;
     }).join("") || `<p class="muted">No steps yet.</p>`) +
-    `<p class="muted tiny">Transcript archived with raw captures; blocked commands end the session as blocked_cmdtype.</p>`;
+    `<p class="muted tiny">Blocked commands end the session.</p>`;
 }
 
 async function pollStkSessionTick() {
@@ -639,7 +640,7 @@ async function loadStatus() {
   $("status-bodies").innerHTML = instances.map((inst) => {
     const h = byId.get(inst.id) || {};
     return `<div class="card">
-      <div class="cardhead"><h2>${esc(inst.id)}</h2><span class="pill">${inst.up ? "● up" : "○ down"}</span></div>
+      <div class="cardhead"><h2>${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span></div>
       <div class="kv">
         <div><span>Brand / model</span><b>${esc(inst.brand)}${inst.model ? " · " + esc(inst.model) : ""}</b></div>
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
@@ -741,7 +742,7 @@ function wireEvents() {
     if (!message) return;
     const instance = activeThread ? activeThread.instance : $("compose-instance").value;
     const to = activeThread ? activeThread.phone : $("compose-to").value.trim();
-    if (!instance || !to) { toast("Choose a modem and a receiver number first."); return; }
+    if (!instance || !to) { toast("Pick a modem and a number first."); return; }
     try {
       const res = await api("/sms/send", {
         method: "POST",
@@ -754,7 +755,7 @@ function wireEvents() {
       $("compose-text").style.height = "auto";
       $("compose-text").classList.remove("scrollable");
       delete drafts[draftKey];
-      toast(`Queued as command ${res.command_id} — waiting for the poller…`);
+      toast(`Queued (#${res.command_id}).`);
       await pollCommand(res.command_id, "Send");
       await loadConversations(true);
       if (activeThread) await loadThreadPage(true);
@@ -839,6 +840,7 @@ function wireEvents() {
 }
 
 (async function boot() {
+  if (window.lucide) lucide.createIcons({ attrs: { width: 16, height: 16, "stroke-width": 1.8 } });
   wireEvents();
   try {
     await loadAll();
