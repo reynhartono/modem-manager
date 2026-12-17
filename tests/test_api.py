@@ -154,6 +154,27 @@ def test_stk_run_flow(env) -> None:
     assert run["steps"][0]["items"] == ["Balance", "Help"]
 
 
+def test_stk_session_flow(env) -> None:
+    _store, _fake, poller, client = env
+    started = client.post("/stk/session/start", json={"instance": "modem-1"}, headers=AUTH)
+    assert started.status_code == 202
+    sid = started.json()["session_id"]
+    poller.process_commands_once()
+    session = client.get(f"/stk/session/{sid}", headers=AUTH).json()
+    assert session["status"] == "active"
+    assert session["kind"] == "menu"
+    assert session["items"] == ["Balance", "Help"]
+    act = client.post(
+        f"/stk/session/{sid}/action", json={"action": "select", "index": 1}, headers=AUTH
+    )
+    assert act.status_code == 202
+    poller.process_commands_once()
+    session = client.get(f"/stk/session/{sid}", headers=AUTH).json()
+    assert session["kind"] == "display"
+    latest = client.get("/stk/session/latest?instance=modem-1", headers=AUTH).json()
+    assert latest["id"] == sid
+
+
 def test_delete_modem_copy_endpoint(env) -> None:
     store, fake, poller, client = env
     msgs = client.get("/messages?box=inbox&limit=1", headers=AUTH).json()["messages"]

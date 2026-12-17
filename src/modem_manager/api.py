@@ -508,12 +508,35 @@ def create_app(
             "steps": steps,
         }
 
+    def public_stk_session(row: dict[str, Any]) -> dict[str, Any]:
+        state = parse_json_maybe(row.get("state_json"), {}) or {}
+        items = state.get("items") or []
+        return {
+            "id": row["id"],
+            "instance": row["instance_id"],
+            "status": row["status"],
+            "kind": state.get("kind") or "starting",
+            "title": state.get("title") or "",
+            "items": [
+                it.get("name", "") if isinstance(it, dict) else str(it)
+                for it in items
+            ],
+            "depth": state.get("depth", 0),
+            "can_back": bool(state.get("back_stack")),
+            "prompt_text": state.get("prompt_text") or "",
+            "transcript": state.get("transcript") or [],
+            "error_detail": row.get("error_detail"),
+            "started_at": row["started_at"],
+            "updated_at": row["updated_at"],
+            "finished_at": row.get("finished_at"),
+        }
+
     @app.post("/stk/run", status_code=202)
     def start_stk(payload: StkRunRequest, _auth: bool = Depends(require_auth)) -> Any:
         require_capability(payload.instance, "supports_stk", "SIM Toolkit")
         for step in payload.script:
             if not isinstance(step, dict) or step.get("action") not in (
-                "select", "input", "back",
+                "select", "input", "back", "ok", "cancel",
             ):
                 return _error(422, "validation", "invalid request fields: script")
             if step["action"] in ("select", "input") and "value" not in step:
@@ -524,6 +547,81 @@ def create_app(
             {"script": payload.script, "run_id": run_id}, actor="api",
         )
         return {"run_id": run_id, "command_id": cmd_id, "instance": payload.instance}
+
+    @app.post("/stk/session/start", status_code=202)
+    def start_stk_session(payload: dict[str, Any], _auth: bool = Depends(require_auth)) -> Any:
+        instance = payload.get("instance")
+        if not isinstance(instance, str) or not instance:
+            return _error(422, "validation", "invalid request fields: instance")
+        require_capability(instance, "supports_stk", "SIM Toolkit")
+        session_id = store.create_stk_session(instance)
+        cmd_id, _created = store.enqueue_command(
+            instance, "stk_session_start", {"session_id": session_id}, actor="api"
+        )
+        return {"session_id": session_id, "command_id": cmd_id, "instance": instance}
+
+    @app.get("/stk/session/latest")
+    def latest_stk_session(instance: str, _auth: bool = Depends(require_auth)) -> Any:
+        row = store.latest_stk_session(instance)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "not_found", "message": "no stk session"},
+            )
+        return public_stk_session(row)
+
+    @app.get("/stk/session/{session_id}")
+    def get_stk_session(session_id: int, _auth: bool = Depends(require_auth)) -> Any:
+        row = store.get_stk_session(session_id)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "not_found", "message": "unknown stk session"},
+            )
+        return public_stk_session(row)
+
+    @app.post("/stk/session/{session_id}/action", status_code=202)
+    def stk_session_action(
+        session_id: int, payload: dict[str, Any], _auth: bool = Depends(require_auth)
+    ) -> Any:
+        row = store.get_stk_session(session_id)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "not_found", "message": "unknown stk session"},
+            )
+        action = payload.get("action")
+        if action not in ("select", "input", "ok", "cancel", "back"):
+            return _error(422, "validation", "invalid request fields: action")
+        if action == "select" and not isinstance(payload.get("index"), int):
+            return _error(422, "validation", "invalid request fields: index")
+        if action == "input" and "text" not in payload:
+            return _error(422, "validation", "invalid request fields: text")
+        if row["status"] != "active":
+            return _error(409, "conflict", "stk session is not active")
+        cmd_id, _created = store.enqueue_command(
+            row["instance_id"], "stk_session_action",
+            {
+                "session_id": session_id, "action": action,
+                "index": payload.get("index"), "text": payload.get("text"),
+            },
+            actor="api",
+        )
+        return {"session_id": session_id, "command_id": cmd_id, "instance": row["instance_id"]}
+
+    @app.post("/stk/session/{session_id}/end", status_code=202)
+    def stk_session_end(session_id: int, _auth: bool = Depends(require_auth)) -> Any:
+        row = store.get_stk_session(session_id)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "not_found", "message": "unknown stk session"},
+            )
+        cmd_id, _created = store.enqueue_command(
+            row["instance_id"], "stk_session_end",
+            {"session_id": session_id}, actor="api",
+        )
+        return {"session_id": session_id, "command_id": cmd_id, "instance": row["instance_id"]}
 
     @app.get("/stk/{run_id}")
     def get_stk(

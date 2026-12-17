@@ -62,6 +62,7 @@ class PollSettings:
     signal_retention_days: int = 30
     send_spacing_seconds: int = 5
     ussd_timeout_seconds: int = 120
+    stk_session_timeout_seconds: int = 120
 
 
 class ModemPoller:
@@ -84,6 +85,7 @@ class ModemPoller:
         self.error_counts: dict[str, int] = {}
         self.number: str | None = None  # optional SIM MSISDN for display (config number_env)
         self._batch_id: int | None = None  # message batch of the current cycle (lazy)
+        self._stk_sessions: dict[int, dict[str, Any]] = {}  # live STK session states by id
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
@@ -279,6 +281,14 @@ class ModemPoller:
             if not caps.supports_stk:
                 raise NotSupportedError("adapter has no SIM Toolkit")
             return self._cmd_stk_run(cmd, payload)
+        if ctype in ("stk_session_start", "stk_session_action", "stk_session_end"):
+            if not caps.supports_stk:
+                raise NotSupportedError("adapter has no SIM Toolkit")
+            if ctype == "stk_session_start":
+                return self._cmd_stk_session_start(cmd, payload)
+            if ctype == "stk_session_action":
+                return self._cmd_stk_session_action(cmd, payload)
+            return self._cmd_stk_session_end(cmd, payload)
         if ctype == "delete_modem_copy":
             if not caps.supports_delete:
                 raise NotSupportedError("adapter cannot delete messages")
@@ -516,6 +526,146 @@ class ModemPoller:
             "steps": len(result.steps),
         }
 
+    # -- stateful STK sessions (poller-owned, snapshotted to the store) -------
+
+    def _stk_session_load(self, session_id: int) -> dict[str, Any]:
+        if session_id in self._stk_sessions:
+            return self._stk_sessions[session_id]
+        row = self.store.get_stk_session(session_id)
+        if row is None:
+            raise ModemError(f"unknown stk session {session_id}")
+        state = json.loads(row["state_json"] or "{}")
+        self._stk_sessions[session_id] = state
+        return state
+
+    def _stk_session_save(
+        self,
+        session_id: int,
+        state: dict[str, Any],
+        *,
+        status: str = "active",
+        error_detail: str | None = None,
+        finished: bool = False,
+    ) -> None:
+        self._stk_sessions[session_id] = state
+        self.store.update_stk_session(
+            session_id, status=status, state=state,
+            error_detail=error_detail, finished=finished,
+        )
+
+    @staticmethod
+    def _stk_session_finish(state: dict[str, Any]) -> tuple[str, str | None, bool]:
+        kind = state.get("kind")
+        if kind == "blocked":
+            return "error", "blocked_cmdtype", True
+        if kind == "ended":
+            return "ended", None, True
+        return "active", None, False
+
+    def _cmd_stk_session_start(
+        self, cmd: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        session_id = int(payload["session_id"])
+        # One live session per modem: a new start releases the previous one.
+        for row in self.store.active_stk_sessions(self.instance_id):
+            prev_id = int(row["id"])
+            if prev_id == session_id:
+                continue
+            prev: dict[str, Any] = {}
+            try:
+                prev = self._stk_session_load(prev_id)
+                if prev.get("kind") in ("menu", "display", "input"):
+                    prev, caps = self.adapter.stk_session_end(prev)
+                    self._store_captures(caps)
+            except Exception:
+                pass
+            self._stk_session_save(prev_id, prev, status="ended", finished=True)
+        state: dict[str, Any] = {}
+        try:
+            state, caps = self.adapter.stk_session_start()
+            self._store_captures(caps)
+        except Exception as exc:
+            self._stk_session_save(
+                session_id, state, status="error",
+                error_detail=f"{type(exc).__name__}: {exc}"[:300], finished=True,
+            )
+            raise
+        status, detail, finished = self._stk_session_finish(state)
+        self._stk_session_save(
+            session_id, state, status=status, error_detail=detail, finished=finished
+        )
+        return {"session_id": session_id, "status": status, "kind": state.get("kind")}
+
+    def _cmd_stk_session_action(
+        self, cmd: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        session_id = int(payload["session_id"])
+        action = str(payload.get("action") or "")
+        state = self._stk_session_load(session_id)
+        try:
+            if action == "select":
+                state, caps = self.adapter.stk_session_select(
+                    state, int(payload.get("index") or 0)
+                )
+            elif action == "input":
+                state, caps = self.adapter.stk_session_input(
+                    state, str(payload.get("text") or "")
+                )
+            elif action == "ok":
+                state, caps = self.adapter.stk_session_ok(state)
+            elif action == "cancel":
+                state, caps = self.adapter.stk_session_cancel(state)
+            elif action == "back":
+                state, caps = self.adapter.stk_session_back(state)
+            else:
+                raise ModemError(f"unknown stk session action {action!r}")
+            self._store_captures(caps)
+        except Exception as exc:
+            self._stk_session_save(
+                session_id, state, status="error",
+                error_detail=f"{type(exc).__name__}: {exc}"[:300], finished=True,
+            )
+            raise
+        status, detail, finished = self._stk_session_finish(state)
+        self._stk_session_save(
+            session_id, state, status=status, error_detail=detail, finished=finished
+        )
+        return {"session_id": session_id, "status": status, "kind": state.get("kind")}
+
+    def _cmd_stk_session_end(
+        self, cmd: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        session_id = int(payload["session_id"])
+        state = self._stk_session_load(session_id)
+        try:
+            state, caps = self.adapter.stk_session_end(state)
+            self._store_captures(caps)
+        except Exception:
+            pass
+        self._stk_session_save(session_id, state, status="ended", finished=True)
+        return {"session_id": session_id, "status": "ended"}
+
+    def _expire_stk_sessions(self, now_epoch: int) -> None:
+        try:
+            rows = self.store.active_stk_sessions(self.instance_id)
+        except Exception:
+            return
+        for row in rows:
+            if now_epoch - int(row["updated_at"] or 0) <= self.settings.stk_session_timeout_seconds:
+                continue
+            session_id = int(row["id"])
+            state: dict[str, Any] = {}
+            try:
+                state = self._stk_session_load(session_id)
+                if state.get("kind") in ("menu", "display", "input"):
+                    state, caps = self.adapter.stk_session_end(state)
+                    self._store_captures(caps)
+            except Exception:
+                pass
+            self._stk_session_save(
+                session_id, state, status="expired", finished=True
+            )
+
     def _cmd_delete_modem_copy(
         self, cmd: dict[str, Any], payload: dict[str, Any]
     ) -> dict[str, Any]:
@@ -550,6 +700,7 @@ class ModemPoller:
         self._batch_id = None
         now_mono = time.monotonic()
         now_epoch = int(time.time())
+        self._expire_stk_sessions(now_epoch)
         try:
             if force_full or now_mono - self._last_status_at >= self.settings.status_seconds:
                 self.poll_status_once()

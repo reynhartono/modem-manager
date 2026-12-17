@@ -488,38 +488,90 @@ async function pollUssdRun(runId) {
 }
 
 /* ---------------- STK ---------------- */
-function parseStkScript() {
-  const lines = $("stk-script").value.split("\n").map((s) => s.trim()).filter(Boolean);
-  return lines.map((line) => JSON.parse(line));
-}
-function appendStkSelect(value) {
-  const ta = $("stk-script");
-  const line = JSON.stringify({ action: "select", value });
-  ta.value = (ta.value.trim() ? ta.value.replace(/\n*$/, "\n") : "") + line + "\n";
-  toast(`Appended select step: ${line}`);
+let stkSessionId = null;
+let stkSessionTimer = null;
+let stkBusy = false;
+let stkBusyUpdatedAt = null;
+let stkLastUpdatedAt = null;
+let stkSessionResumed = false;
+
+function setStkSpinner(on) { const el = $("stk-spinner-line"); if (el) el.hidden = !on; }
+function stkMarkBusy() { stkBusy = true; stkBusyUpdatedAt = stkLastUpdatedAt; setStkSpinner(true); }
+
+async function stkSessionAction(action, extra = {}) {
+  if (!stkSessionId) return;
+  stkMarkBusy();
+  try {
+    await api(`/stk/session/${stkSessionId}/action`, { method: "POST", body: JSON.stringify({ action, ...extra }) });
+  } catch (err) { stkBusy = false; setStkSpinner(false); toast(err.message); }
 }
 
-async function pollStkRun(runId) {
-  clearTimeout(stkTimer);
-  const tick = async () => {
-    try {
-      const run = await api(`/stk/${runId}`);
-      const box = $("stk-steps");
-      box.hidden = false;
-      box.innerHTML = `<div class="cardhead"><h2>Run ${run.id}</h2><span class="pill">${esc(run.status)}${run.error_detail ? " · " + esc(run.error_detail) : ""}</span></div>` +
-        (run.steps || []).map((s) => {
-          const items = (s.items || []).map((item, i) =>
-            ` <button class="stk-item-btn" data-value="${esc(item)}">${i + 1}. ${esc(item)}</button>`).join("");
-          return `<div class="stk-step"><b>#${esc(s.seq)} ${esc(s.cmd_type_name || s.cmd_type || "")}</b> — ${esc(s.text || "")}
-            ${s.response_sent ? `<span class="muted">· response: ${esc(JSON.stringify(s.response_sent))}</span>` : ""}
-            ${items ? `<div class="stk-items">${items}</div>` : ""}</div>`;
-        }).join("") +
-        `<p class="muted tiny">Transcript archived with raw captures; blocked commands abort as blocked_cmdtype.</p>`;
-      box.querySelectorAll(".stk-item-btn").forEach((btn) => { btn.onclick = () => appendStkSelect(btn.dataset.value); });
-      if (run.status === "pending" || run.status === "running") stkTimer = setTimeout(tick, 3000);
-    } catch (_) { /* transient */ }
-  };
-  tick();
+function renderStkSession(session) {
+  if (stkBusy && session.updated_at !== stkBusyUpdatedAt) stkBusy = false;
+  stkLastUpdatedAt = session.updated_at;
+  setStkSpinner(stkBusy || session.kind === "starting");
+  $("stk-steps").hidden = false;
+  $("stk-session-console").hidden = false;
+  $("stk-session-title").textContent = session.title || "Menu";
+  const pill = $("stk-session-pill");
+  pill.hidden = false;
+  pill.textContent = session.status + (session.status === "error" && session.error_detail ? " · " + session.error_detail : "");
+  const itemsEl = $("stk-session-items");
+  itemsEl.innerHTML = session.kind === "menu" && session.status === "active"
+    ? (session.items || []).map((name, i) => `<button type="button" class="stk-menu-btn" data-idx="${i + 1}">${i + 1}. ${esc(name)}</button>`).join("") || `<p class="muted">Empty menu.</p>`
+    : "";
+  itemsEl.querySelectorAll(".stk-menu-btn").forEach((btn) => {
+    btn.onclick = () => stkSessionAction("select", { index: Number(btn.dataset.idx) });
+  });
+  const prompt = $("stk-session-prompt");
+  prompt.textContent = session.prompt_text || (session.status === "error" && session.error_detail ? "Error: " + session.error_detail : "");
+  prompt.hidden = !prompt.textContent;
+  $("stk-session-input-row").hidden = session.kind !== "input" || session.status !== "active";
+  $("stk-session-display-row").hidden = session.kind !== "display" || session.status !== "active";
+  $("stk-session-back").hidden = !session.can_back || session.status !== "active";
+  $("stk-session-end").hidden = session.status !== "active";
+  const steps = session.transcript || [];
+  $("stk-steps-lines").innerHTML = `<div class="cardhead"><h2>Session ${session.id}</h2><span class="pill">${esc(session.status)}</span></div>` +
+    (steps.map((s) => {
+      const items = (s.items || []).map((item, i) => `<span class="stk-item-text">${i + 1}. ${esc(item)}</span>`).join("");
+      return `<div class="stk-step"><b>#${esc(s.seq)} ${esc(s.cmd_type_name || s.cmd_type || "")}</b> — ${esc(s.text || "")}${items ? `<div class="stk-items">${items}</div>` : ""}</div>`;
+    }).join("") || `<p class="muted">No steps yet.</p>`) +
+    `<p class="muted tiny">Transcript archived with raw captures; blocked commands end the session as blocked_cmdtype.</p>`;
+}
+
+async function pollStkSessionTick() {
+  if (!stkSessionId) return;
+  try {
+    const session = await api(`/stk/session/${stkSessionId}`);
+    renderStkSession(session);
+    if (session.status === "active") stkSessionTimer = setTimeout(pollStkSessionTick, 2000);
+  } catch (_) {
+    stkSessionTimer = setTimeout(pollStkSessionTick, 3000);
+  }
+}
+
+function startStkSessionPolling() {
+  clearTimeout(stkSessionTimer);
+  pollStkSessionTick();
+}
+
+async function startStkSession() {
+  stkMarkBusy();
+  const res = await api("/stk/session/start", { method: "POST", body: JSON.stringify({ instance: $("stk-instance").value }) });
+  stkSessionId = res.session_id;
+  $("stk-steps").hidden = false;
+  startStkSessionPolling();
+}
+
+async function resumeStkSession() {
+  try {
+    const session = await api(`/stk/session/latest?instance=${encodeURIComponent($("stk-instance").value)}`);
+    stkSessionId = session.id;
+    stkLastUpdatedAt = session.updated_at;
+    renderStkSession(session);
+    if (session.status === "active") startStkSessionPolling();
+    else setStkSpinner(false);
+  } catch (_) { /* no session yet for this modem */ }
 }
 
 /* ---------------- Status ---------------- */
@@ -547,6 +599,10 @@ async function switchTab(name) {
   if (name === "dashboard") await loadDashboard();
   if (name === "status") await loadStatus();
   if (name === "messages" && !convLoaded) await loadConversations(true);
+  if (name === "stk" && !stkSessionResumed) {
+    stkSessionResumed = true;
+    resumeStkSession();
+  }
 }
 
 async function refreshInstances() {
@@ -691,18 +747,36 @@ function wireEvents() {
       await pollUssdRun(activeUssdRun);
     } catch (err) { toast(err.message); }
   };
-  $("stk-run").onclick = async () => {
-    let script;
-    try { script = parseStkScript(); } catch (err) { toast(`Script line is not valid JSON: ${err.message}`); return; }
+  $("stk-session-start").onclick = async () => {
+    try { await startStkSession(); } catch (err) { stkBusy = false; setStkSpinner(false); toast(err.message); }
+  };
+  $("stk-session-end").onclick = async () => {
+    if (!stkSessionId) return;
+    stkMarkBusy();
     try {
-      const res = await api("/stk/run", {
-        method: "POST",
-        body: JSON.stringify({ instance: $("stk-instance").value, script }),
-      });
-      $("stk-steps").hidden = false;
-      $("stk-steps").innerHTML = `<p class="muted">Run ${res.run_id} queued…</p>`;
-      await pollStkRun(res.run_id);
-    } catch (err) { toast(err.message); }
+      await api(`/stk/session/${stkSessionId}/end`, { method: "POST", body: JSON.stringify({}) });
+    } catch (err) { stkBusy = false; setStkSpinner(false); toast(err.message); }
+  };
+  $("stk-session-ok").onclick = () => stkSessionAction("ok");
+  $("stk-session-cancel").onclick = () => stkSessionAction("cancel");
+  $("stk-session-back").onclick = () => stkSessionAction("back");
+  $("stk-session-input-send").onclick = async () => {
+    const v = $("stk-session-input").value;
+    $("stk-session-input").value = "";
+    await stkSessionAction("input", { text: v });
+  };
+  $("stk-session-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("stk-session-input-send").click(); });
+  $("stk-instance").onchange = async () => {
+    stkSessionId = null;
+    stkBusy = false;
+    setStkSpinner(false);
+    clearTimeout(stkSessionTimer);
+    $("stk-session-console").hidden = true;
+    $("stk-session-end").hidden = true;
+    $("stk-session-pill").hidden = true;
+    $("stk-steps").hidden = true;
+    stkSessionResumed = false;
+    if (!$("tab-stk").hidden) await resumeStkSession();
   };
 }
 

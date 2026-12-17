@@ -133,6 +133,17 @@ textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 
 .spinner { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: ussd-spin .8s linear infinite; }
 .spinner-line { margin: 8px 0 0; line-height: 1; }
 @keyframes ussd-spin { to { transform: rotate(360deg); } }
+.stk-add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.stk-add-row .grow { flex: 1; min-width: 180px; }
+.stk-items { margin-top: 6px; }
+.stk-menu-btn { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); cursor: pointer; font: inherit; }
+.stk-menu-btn:hover { border-color: var(--accent); color: var(--accent); }
+.stk-item-text { display: block; padding: 2px 0; color: var(--muted); }
+.stk-input-row { display: flex; gap: 8px; margin-top: 10px; }
+#stk-spinner-line { flex: none; }
+.stk-session-bar { gap: 12px; align-items: center; }
+.stk-prompt { white-space: pre-wrap; margin: 10px 0; }
+.stk-input-row .grow { flex: 1; min-width: 160px; }
 .term { font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; min-height: 200px; }
 .term p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .you { color: var(--accent); font-weight: 700; }

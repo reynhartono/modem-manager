@@ -136,6 +136,19 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_stk_steps_run ON stk_steps(run_id, seq);
 
+    CREATE TABLE IF NOT EXISTS stk_sessions (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        state_json TEXT NOT NULL DEFAULT '{}',
+        error_detail TEXT,
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        finished_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_stk_sessions_instance
+        ON stk_sessions(instance_id, id DESC);
+
     CREATE TABLE IF NOT EXISTS signal_samples (
         id INTEGER PRIMARY KEY,
         instance_id TEXT NOT NULL,
@@ -1064,6 +1077,79 @@ class Store:
             rows = self._conn.execute(
                 f"SELECT * FROM stk_runs {where} ORDER BY started_at DESC LIMIT ?",
                 (*params, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- stateful STK sessions --------------------------------------------------
+    # The live session state (depth, page, current items+values, back-stack,
+    # pending prompt) is held by the owning poller and snapshotted into
+    # state_json on every step for audit/UI resume. The modem-side proactive
+    # session itself is volatile; after a poller restart the snapshot is only
+    # a record (recovery = start a fresh session), never a live resume.
+
+    def create_stk_session(self, instance_id: str) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO stk_sessions "
+                "(instance_id, status, state_json, started_at, updated_at) "
+                "VALUES (?, 'active', '{}', ?, ?)",
+                (instance_id, _now(), _now()),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def update_stk_session(
+        self,
+        session_id: int,
+        *,
+        status: str | None = None,
+        state: dict[str, Any] | None = None,
+        error_detail: str | None = None,
+        finished: bool = False,
+    ) -> None:
+        parts: list[str] = ["updated_at=?"]
+        params: list[Any] = [_now()]
+        if status is not None:
+            parts.append("status=?")
+            params.append(status)
+        if state is not None:
+            parts.append("state_json=?")
+            params.append(json.dumps(state))
+        if error_detail is not None:
+            parts.append("error_detail=?")
+            params.append(error_detail)
+        if finished:
+            parts.append("finished_at=COALESCE(finished_at, ?)")
+            params.append(_now())
+        params.append(session_id)
+        with self._lock:
+            self._conn.execute(
+                f"UPDATE stk_sessions SET {', '.join(parts)} WHERE id=?", params
+            )
+            self._conn.commit()
+
+    def get_stk_session(self, session_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM stk_sessions WHERE id=?", (session_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def latest_stk_session(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM stk_sessions WHERE instance_id=? "
+                "ORDER BY id DESC LIMIT 1",
+                (instance_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def active_stk_sessions(self, instance_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM stk_sessions WHERE instance_id=? AND status='active' "
+                "ORDER BY id ASC",
+                (instance_id,),
             ).fetchall()
         return [dict(r) for r in rows]
 

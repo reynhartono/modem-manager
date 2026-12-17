@@ -32,6 +32,7 @@ from huawei_lte_api.exceptions import (  # noqa: E402
     LoginErrorUsernamePasswordOverrunException,
     ResponseErrorLoginCsrfException,
     ResponseErrorLoginRequiredException,
+    ResponseErrorWrongSessionToken,
 )
 
 from .base import (  # noqa: E402
@@ -481,10 +482,34 @@ class HuaweiAdapter(ModemAdapter):
         )
 
     def _stk_post(self, endpoint: str, payload: Any):
-        result, caps = self._call(
-            lambda: self._connection.post_get(endpoint, payload)
-        )
-        return result, self._last_capture(caps, endpoint)
+        # STK responses do not replenish the verification-token queue the
+        # way SMS/USSD responses do, so a later STK POST can arrive with a
+        # stale token (125003). Refresh tokens before each STK post — a
+        # reload fetches fresh CSRF tokens without a re-login, which would
+        # drop the modem-side STK session — and retry once after a refresh
+        # if the token still raced us. STK posts also get the firmware's
+        # 30s timeout (stk.js g_STK_TIMEOUT) instead of the adapter's 10s.
+        old_timeout = getattr(self._connection, "timeout", None)
+        if old_timeout is not None:
+            self._connection.timeout = 30.0
+        try:
+            reload_fn = getattr(self._connection, "reload", None)
+            if callable(reload_fn):
+                reload_fn()
+            try:
+                result, caps = self._call(
+                    lambda: self._connection.post_get(endpoint, payload)
+                )
+            except ResponseErrorWrongSessionToken:
+                if callable(reload_fn):
+                    reload_fn()
+                result, caps = self._call(
+                    lambda: self._connection.post_get(endpoint, payload)
+                )
+            return result, self._last_capture(caps, endpoint)
+        finally:
+            if old_timeout is not None:
+                self._connection.timeout = old_timeout
 
     @staticmethod
     def _stk_parse(resp: dict[str, Any]):
@@ -492,6 +517,7 @@ class HuaweiAdapter(ModemAdapter):
         cmd_index = _as_int(resp.get("CmdIndex"))
         data = resp.get("STKData")
         items: list[str] = []
+        item_values: list[Any] = []
         text = ""
         if isinstance(data, dict):
             field = data.get("Field")
@@ -501,16 +527,22 @@ class HuaweiAdapter(ModemAdapter):
             elif isinstance(field, dict):
                 entries = [field]
             names: list[str] = []
+            values: list[Any] = []
             for entry in entries:
                 if isinstance(entry, dict):
                     names.append(str(entry.get("Name", "")))
+                    values.append(entry.get("Value"))
                 elif entry is not None:
                     names.append(str(entry))
+                    values.append(None)
             if names:
                 text = names[0]  # Field[0] is the menu title (stk.js)
                 items = names[1:]
-            for key in ("Text", "Data", "Name", "Title"):
+                item_values = values[1:]
+            for key in ("TextInfo", "Text", "Data", "Name", "Title"):
                 value = data.get(key)
+                if isinstance(value, dict):
+                    value = value.get("#text")
                 if isinstance(value, str) and value:
                     text = value
                     break
@@ -522,7 +554,7 @@ class HuaweiAdapter(ModemAdapter):
                 if isinstance(value, str) and value:
                     text = value
                     break
-        return cmd_type, cmd_index, text, items
+        return cmd_type, cmd_index, text, items, item_values
 
     @staticmethod
     def _stk_resolve_select(value: Any, items: list[str]) -> int | None:
@@ -548,7 +580,7 @@ class HuaweiAdapter(ModemAdapter):
         """
         for i, step in enumerate(script):
             if not isinstance(step, dict) or step.get("action") not in (
-                "select", "input", "back",
+                "select", "input", "back", "ok", "cancel",
             ):
                 return StkRunResult("error", [], f"invalid script step {i}")
             if step["action"] in ("select", "input") and "value" not in step:
@@ -577,7 +609,7 @@ class HuaweiAdapter(ModemAdapter):
                 self._stk_payload(0, 0, 15, 0, 0, 255, 1, page_size, 0),
             )
             for _ in range(60):
-                cmd_type, cmd_index, text, items = self._stk_parse(resp)
+                cmd_type, cmd_index, text, items, item_values = self._stk_parse(resp)
                 name = (
                     _STK_CMD_NAMES.get(cmd_type, "Unknown")
                     if cmd_type is not None
@@ -622,7 +654,7 @@ class HuaweiAdapter(ModemAdapter):
                             )
                         back_payload = self._stk_payload(
                             cmd_type, cmd_index or 0, 3, 0, 0, depth, 1,
-                            page_size, 0 if depth == 1 else 1,
+                            page_size, 0,
                         )
                         step_rec.response_sent = dict(back_payload)
                         endpoint = (
@@ -645,20 +677,45 @@ class HuaweiAdapter(ModemAdapter):
                             "error", steps,
                             f"select target not in menu: {value!r}"[:200],
                         )
+                    # Firmware sends the item's Field.Value as Data (the
+                    # menu link's value attr), not its 1-based position.
+                    data_value = (
+                        item_values[index - 1]
+                        if index - 1 < len(item_values)
+                        else index
+                    )
+                    if data_value is None:
+                        data_value = index
+                    elif isinstance(data_value, str) and data_value.isdigit():
+                        data_value = int(data_value)
                     sel_payload = self._stk_payload(
-                        cmd_type, cmd_index or 0, 1, 0, index, depth, 1,
-                        page_size, 1,
+                        cmd_type, cmd_index or 0, 1, 0, data_value, depth, 1,
+                        page_size, 0,
                     )
                     step_rec.response_sent = dict(sel_payload)
                     pending = next(pending_iter, None)
                     resp, cap = self._stk_post("stk/stk-get-sub", sel_payload)
                     continue
-                if cmd_type in (1, 12):  # DisplayText / IdleModeText: ack
-                    ack = self._stk_payload(
-                        cmd_type, cmd_index or 0, 1, 15, 0, depth, 1,
-                        page_size, 0 if depth == 255 else 1,
-                    )
+                if cmd_type in (1, 12):  # DisplayText / IdleModeText: user OK/Cancel
+                    action = (pending or {}).get("action")
+                    if action not in ("ok", "cancel"):
+                        return StkRunResult(
+                            "error", steps,
+                            "STK DisplayText awaiting OK/Cancel step",
+                        )
+                    if action == "ok":  # firmware pop_OK terminal response
+                        # pop_OK's generic branch: DataType=Number(0), Data=0
+                        ack = self._stk_payload(
+                            cmd_type, cmd_index or 0, 1, 0, 0, depth, 1,
+                            page_size, 0,
+                        )
+                    else:  # cancel: pop_Cancel EndSession response
+                        ack = self._stk_payload(
+                            cmd_type, cmd_index or 0, 0, 0, 0, depth, 1,
+                            page_size, 0,
+                        )
                     step_rec.response_sent = dict(ack)
+                    pending = next(pending_iter, None)
                     endpoint = (
                         "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub"
                     )
@@ -711,6 +768,239 @@ class HuaweiAdapter(ModemAdapter):
             except Exception:
                 pass
         return self.check_health()
+
+    # -- stateful STK session (one-step-at-a-time, mirroring stk.js) ----------
+    # State is a plain JSON-serializable dict owned by the poller; every
+    # method performs exactly one modem exchange and folds the proactive
+    # response into the state (kind: menu/display/input/ended/blocked).
+
+    def _stk_session_apply(self, state: dict[str, Any], resp: dict[str, Any]) -> None:
+        cmd_type, cmd_index, text, items, item_values = self._stk_parse(resp)
+        name = (
+            _STK_CMD_NAMES.get(cmd_type, "Unknown")
+            if cmd_type is not None
+            else "Unknown"
+        )
+        state["transcript"].append(
+            {
+                "seq": len(state["transcript"]) + 1,
+                "cmd_type": cmd_type,
+                "cmd_type_name": name,
+                "cmd_index": cmd_index,
+                "text": text or "",
+                "items": list(items),
+            }
+        )
+        state["pending_cmd_type"] = cmd_type
+        state["pending_cmd_index"] = cmd_index or 0
+        if cmd_type in (0, 6):  # SetupMenu / SelItem
+            state["kind"] = "menu"
+            state["title"] = text or ""
+            state["prompt_text"] = ""
+            state["items"] = [
+                {
+                    "name": item_name,
+                    "value": (
+                        item_values[i]
+                        if i < len(item_values) and item_values[i] is not None
+                        else i + 1
+                    ),
+                }
+                for i, item_name in enumerate(items)
+            ]
+        elif cmd_type in (1, 12):  # DisplayText / IdleModeText
+            state["kind"] = "display"
+            state["prompt_text"] = text or ""
+        elif cmd_type in (2, 3):  # GetInkey / GetInput
+            state["kind"] = "input"
+            state["prompt_text"] = text or ""
+            data = resp.get("STKData") if isinstance(resp, dict) else None
+            if isinstance(data, dict):
+                state["rsp_format"] = data.get("RspFormat")
+                state["pack_mode"] = data.get("PackMode")
+        elif cmd_type == 99:  # EndSession
+            state["kind"] = "ended"
+            state["prompt_text"] = text or ""
+        else:  # blocked proactive commands are never answered
+            state["kind"] = "blocked"
+            state["prompt_text"] = text or ""
+
+    def _stk_session_page_size(self) -> int:
+        cfg, _cap = self.stk_config()
+        cfg_inner = cfg.get("config", cfg) if isinstance(cfg, dict) else {}
+        if not isinstance(cfg_inner, dict):
+            cfg_inner = {}
+        if str(cfg_inner.get("enable", "")).strip() not in ("1", "true", "True"):
+            raise ModemError("STK not enabled on unit")
+        return _as_int(cfg_inner.get("page_size")) or 9
+
+    def stk_session_start(self) -> tuple[dict[str, Any], list[RawCapture]]:
+        page_size = self._stk_session_page_size()
+        state: dict[str, Any] = {
+            "depth": 0,
+            "page_index": 1,
+            "page_size": page_size,
+            "kind": "starting",
+            "title": "",
+            "items": [],
+            "pending_cmd_type": 0,
+            "pending_cmd_index": 0,
+            "prompt_text": "",
+            "rsp_format": None,
+            "pack_mode": None,
+            "back_stack": [],
+            "transcript": [],
+            "path": [{"action": "start"}],
+        }
+        resp, cap = self._stk_post(
+            "stk/stk-get-main",
+            self._stk_payload(0, 0, 15, 0, 0, 255, 1, page_size, 0),
+        )
+        self._stk_session_apply(state, resp)
+        return state, [c for c in (cap,) if c is not None]
+
+    def stk_session_select(
+        self, state: dict[str, Any], index: int
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        items = state.get("items") or []
+        if state.get("kind") != "menu" or not (1 <= int(index) <= len(items)):
+            raise ModemError(f"invalid STK select index {index!r}")
+        item = items[int(index) - 1]
+        value: Any = item.get("value")
+        if isinstance(value, str) and value.isdigit():
+            value = int(value)
+        if value is None:
+            value = int(index)
+        state["back_stack"].append(
+            {
+                "depth": state.get("depth", 0),
+                "page_index": state.get("page_index", 1),
+                "title": state.get("title", ""),
+                "items": list(items),
+                "cmd_type": state.get("pending_cmd_type"),
+                "cmd_index": state.get("pending_cmd_index", 0),
+            }
+        )
+        depth = int(state.get("depth", 0))
+        state["path"].append({"action": "select", "value": item.get("name")})
+        resp, cap = self._stk_post(
+            "stk/stk-get-sub",
+            self._stk_payload(
+                state.get("pending_cmd_type") or 0,
+                state.get("pending_cmd_index") or 0,
+                1, 0, value,
+                depth, 1, int(state.get("page_size") or 9), 0,
+            ),
+        )
+        state["depth"] = depth + 1
+        self._stk_session_apply(state, resp)
+        return state, [c for c in (cap,) if c is not None]
+
+    def stk_session_input(
+        self, state: dict[str, Any], text: str
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        if state.get("kind") != "input":
+            raise ModemError("STK session is not awaiting input")
+        data: Any = text
+        fmt = state.get("rsp_format")
+        if fmt is not None:  # firmware prefixes RspFormat+PackMode (pop_OK)
+            data = f"{fmt}{state.get('pack_mode') or ''}{text}"
+        depth = int(state.get("depth", 0))
+        state["path"].append({"action": "input", "value": text})
+        resp, cap = self._stk_post(
+            "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub",
+            self._stk_payload(
+                state.get("pending_cmd_type") or 0,
+                state.get("pending_cmd_index") or 0,
+                1, 1, data,
+                depth, 1, int(state.get("page_size") or 9), 0,
+            ),
+        )
+        self._stk_session_apply(state, resp)
+        return state, [c for c in (cap,) if c is not None]
+
+    def _stk_session_dialog(
+        self, state: dict[str, Any], action: str
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        if state.get("kind") != "display":
+            raise ModemError("STK session is not showing a display prompt")
+        depth = int(state.get("depth", 0))
+        if action == "ok":  # pop_OK generic branch: Result=OK, DataType=Number
+            payload = self._stk_payload(
+                state.get("pending_cmd_type") or 0,
+                state.get("pending_cmd_index") or 0,
+                1, 0, 0,
+                depth, 1, int(state.get("page_size") or 9), 0,
+            )
+        else:  # cancel: pop_Cancel EndSession response
+            payload = self._stk_payload(
+                state.get("pending_cmd_type") or 0,
+                state.get("pending_cmd_index") or 0,
+                0, 0, 0,
+                depth, 1, int(state.get("page_size") or 9), 0,
+            )
+        state["path"].append({"action": action})
+        resp, cap = self._stk_post(
+            "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub", payload
+        )
+        self._stk_session_apply(state, resp)
+        return state, [c for c in (cap,) if c is not None]
+
+    def stk_session_ok(
+        self, state: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        return self._stk_session_dialog(state, "ok")
+
+    def stk_session_cancel(
+        self, state: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        return self._stk_session_dialog(state, "cancel")
+
+    def stk_session_back(
+        self, state: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        if not state.get("back_stack"):
+            raise ModemError("STK session has no previous menu")
+        depth = int(state.get("depth", 0))
+        state["back_stack"].pop()
+        state["path"].append({"action": "back"})
+        endpoint = "stk/stk-get-main" if depth == 1 else "stk/stk-get-sub"
+        resp, cap = self._stk_post(
+            endpoint,
+            self._stk_payload(
+                state.get("pending_cmd_type") or 0,
+                state.get("pending_cmd_index") or 0,
+                3, 0, 0,
+                depth, 1, int(state.get("page_size") or 9), 0,
+            ),
+        )
+        state["depth"] = max(0, depth - 1)
+        self._stk_session_apply(state, resp)
+        return state, [c for c in (cap,) if c is not None]
+
+    def stk_session_end(
+        self, state: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[RawCapture]]:
+        caps: list[RawCapture] = []
+        if state.get("kind") in ("menu", "display", "input"):
+            depth = int(state.get("depth", 0))
+            try:
+                _resp, cap = self._stk_post(
+                    "stk/stk-get-main" if depth == 255 else "stk/stk-get-sub",
+                    self._stk_payload(
+                        state.get("pending_cmd_type") or 0,
+                        state.get("pending_cmd_index") or 0,
+                        0, 15, 0,
+                        depth, 1, int(state.get("page_size") or 9),
+                        0 if depth == 255 else 1,
+                    ),
+                )
+                if cap is not None:
+                    caps.append(cap)
+            except Exception:
+                pass  # best effort: the modem session times out on its own
+        state["kind"] = "ended"
+        return state, caps
 
     def stk_config(self) -> tuple[dict[str, Any], RawCapture | None]:
         """Fetch stk config flags (config/stk/config.xml; read-only)."""

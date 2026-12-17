@@ -203,5 +203,33 @@ class ModemAdapter(ABC):
         """Execute a scripted SIM Toolkit traversal. Default: unsupported."""
         raise NotSupportedError(f"adapter '{self.slug}' has no SIM Toolkit")
 
+    def stk_session_start(self) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Start a stateful STK session; returns (state, captures)."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_select(self, state: dict[str, Any], index: int) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Select the 1-based menu item in a stateful STK session."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_input(self, state: dict[str, Any], text: str) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Answer a pending GetInput/GetInkey prompt in a stateful session."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_ok(self, state: dict[str, Any]) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Confirm a pending DisplayText in a stateful STK session."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_cancel(self, state: dict[str, Any]) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Cancel a pending DisplayText (EndSession response) in a session."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_back(self, state: dict[str, Any]) -> tuple[dict[str, Any], list[RawCapture]]:
+        """Go back one menu level in a stateful STK session."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
+    def stk_session_end(self, state: dict[str, Any]) -> tuple[dict[str, Any], list[RawCapture]]:
+        """End a stateful STK session (best effort on the modem side)."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no stateful SIM Toolkit session")
+
     def close(self) -> None:
         """Release the modem session. Default: nothing to release."""

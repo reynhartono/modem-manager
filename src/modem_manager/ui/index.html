@@ -102,14 +102,35 @@
     </section>
 
     <section id="tab-stk" class="tab" hidden>
-      <div class="pagehead"><div><h1>SIM Toolkit</h1><p class="sub">Scripted run: one JSON step per line — select / input / back</p></div></div>
+      <div class="pagehead"><div><h1>SIM Toolkit</h1><p class="sub">Live SIM menu session</p></div></div>
       <div class="card">
         <label class="fld">Modem <select id="stk-instance"></select></label>
-        <textarea id="stk-script" rows="5" placeholder='{"action":"select","value":"Carrier Balance"}'></textarea>
-        <div class="row-end"><button class="btn primary" id="stk-run" type="button">Run script</button></div>
-        <p class="muted tiny">Menu items from a finished run appear below its steps — clicking one appends a select step (a run re-executes the whole script from the start). Sensitive commands abort the run as blocked_cmdtype.</p>
+        <div class="row-end stk-session-bar">
+          <span class="pill" id="stk-session-pill" hidden>idle</span>
+          <span id="stk-spinner-line" hidden><span class="spinner"></span></span>
+          <span class="grow"></span>
+          <button class="btn ghost" id="stk-session-end" type="button" hidden>End session</button>
+          <button class="btn primary" id="stk-session-start" type="button">Start session</button>
+        </div>
+        <div id="stk-session-console" hidden>
+          <div class="cardhead"><h2 id="stk-session-title">Menu</h2></div>
+          <div id="stk-session-items"></div>
+          <p id="stk-session-prompt" class="stk-prompt" hidden></p>
+          <div id="stk-session-input-row" class="stk-input-row" hidden>
+            <input id="stk-session-input" class="grow" placeholder="Enter text">
+            <button class="btn primary" id="stk-session-input-send" type="button">Send</button>
+          </div>
+          <div id="stk-session-display-row" class="stk-input-row" hidden>
+            <button class="btn primary" id="stk-session-ok" type="button">OK</button>
+            <button class="btn ghost" id="stk-session-cancel" type="button">Cancel</button>
+          </div>
+          <div class="row-end"><button class="btn ghost" id="stk-session-back" type="button">← Back</button></div>
+        </div>
+        <p class="muted tiny" id="stk-session-hint">Start a session to browse the SIM menu live, like the modem's own UI. One session per modem; starting a new one ends the previous.</p>
       </div>
-      <div id="stk-steps" class="card" style="margin-top:14px" hidden></div>
+      <div id="stk-steps" class="card" style="margin-top:14px" hidden>
+        <div id="stk-steps-lines"></div>
+      </div>
     </section>
 
     <section id="tab-status" class="tab" hidden>

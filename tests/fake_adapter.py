@@ -185,3 +185,87 @@ class FakeAdapter(ModemAdapter):
         )
         steps.append(StkStep(seq=2, cmd_type=99, cmd_type_name="EndSession", cmd_index=2))
         return StkRunResult(status="success", steps=steps)
+
+    # -- stateful session fakes (mirror the Huawei dict-state contract) -----------
+
+    def stk_session_start(self):
+        state = {
+            "depth": 0, "page_index": 1, "page_size": 9, "kind": "menu",
+            "title": "Fake Menu",
+            "items": [{"name": "Balance", "value": 1}, {"name": "Help", "value": 2}],
+            "pending_cmd_type": 6, "pending_cmd_index": 0,
+            "prompt_text": "", "rsp_format": None, "pack_mode": None,
+            "back_stack": [],
+            "transcript": [
+                {"seq": 1, "cmd_type": 6, "cmd_type_name": "SelItem",
+                 "cmd_index": 0, "text": "Fake Menu", "items": ["Balance", "Help"]}
+            ],
+            "path": [{"action": "start"}],
+        }
+        return state, []
+
+    def _fake_stk_apply(self, state, kind, text, items=None):
+        state["kind"] = kind
+        state["prompt_text"] = text if kind in ("display", "input", "ended") else ""
+        if items is not None:
+            state["items"] = items
+        state["transcript"].append(
+            {
+                "seq": len(state["transcript"]) + 1,
+                "cmd_type": 99 if kind == "ended" else 6,
+                "cmd_type_name": "EndSession" if kind == "ended" else "SelItem",
+                "cmd_index": 0,
+                "text": text,
+                "items": [i["name"] for i in (items or [])],
+            }
+        )
+        return state, []
+
+    def stk_session_select(self, state, index):
+        items = state.get("items") or []
+        if state.get("kind") != "menu" or not (1 <= int(index) <= len(items)):
+            raise ValueError(f"invalid STK select index {index!r}")
+        item = items[int(index) - 1]
+        state["back_stack"].append(
+            {"depth": state.get("depth", 0), "page_index": 1,
+             "title": state.get("title", ""), "items": list(items),
+             "cmd_type": 6, "cmd_index": 0}
+        )
+        state["path"].append({"action": "select", "value": item.get("name")})
+        state["depth"] = int(state.get("depth", 0)) + 1
+        if item.get("name") == "Balance":
+            return self._fake_stk_apply(state, "display", "Fake display")
+        return self._fake_stk_apply(
+            state, "menu", "Fake Sub", [{"name": "Done", "value": 1}]
+        )
+
+    def stk_session_input(self, state, text):
+        if state.get("kind") != "input":
+            raise ValueError("STK session is not awaiting input")
+        state["path"].append({"action": "input", "value": text})
+        return self._fake_stk_apply(state, "ended", "Fake done")
+
+    def stk_session_ok(self, state):
+        if state.get("kind") != "display":
+            raise ValueError("STK session is not showing a display prompt")
+        state["path"].append({"action": "ok"})
+        return self._fake_stk_apply(state, "ended", "Fake done")
+
+    def stk_session_cancel(self, state):
+        if state.get("kind") != "display":
+            raise ValueError("STK session is not showing a display prompt")
+        state["path"].append({"action": "cancel"})
+        return self._fake_stk_apply(state, "ended", "Cancelled")
+
+    def stk_session_back(self, state):
+        if not state.get("back_stack"):
+            raise ValueError("STK session has no previous menu")
+        prev = state["back_stack"].pop()
+        state["path"].append({"action": "back"})
+        state["depth"] = prev["depth"]
+        state["title"] = prev.get("title", "")
+        return self._fake_stk_apply(state, "menu", prev.get("title", ""), list(prev["items"]))
+
+    def stk_session_end(self, state):
+        state["kind"] = "ended"
+        return state, []

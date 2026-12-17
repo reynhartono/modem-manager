@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from fake_adapter import FakeAdapter
@@ -92,6 +94,25 @@ def test_ussd_empty_result_after_reply_preserves_final(env) -> None:
     assert run["final_text"] == "Menu"  # preserved, not wiped by empty result
     assert "no response" in run["error_detail"]
     assert '"type": "error"' in run["steps_json"]
+
+
+def test_stk_session_lifecycle(env) -> None:
+    poller, store, fake = env
+    sid = store.create_stk_session("modem-1")
+    enqueue(store, "stk_session_start", {"session_id": sid})
+    assert poller.process_commands_once() == 1
+    row = store.get_stk_session(sid)
+    assert row["status"] == "active"
+    assert json.loads(row["state_json"])["kind"] == "menu"
+    enqueue(store, "stk_session_action", {"session_id": sid, "action": "select", "index": 1})
+    poller.process_commands_once()
+    state = json.loads(store.get_stk_session(sid)["state_json"])
+    assert state["kind"] == "display"
+    enqueue(store, "stk_session_action", {"session_id": sid, "action": "ok"})
+    poller.process_commands_once()
+    row = store.get_stk_session(sid)
+    assert row["status"] == "ended"
+    assert json.loads(row["state_json"])["kind"] == "ended"
 
 
 def test_ussd_start_send_failure_marks_run_error(env) -> None:

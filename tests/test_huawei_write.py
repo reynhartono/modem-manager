@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import OrderedDict
 from types import SimpleNamespace
 
+from huawei_lte_api.exceptions import ResponseErrorWrongSessionToken
+
 from modem_manager.adapters.huawei import HuaweiAdapter
 
 
@@ -50,9 +52,21 @@ class StubConnection:
         self.responses = list(responses or [])
         self.posts: list[tuple[str, Any]] = []
         self.gets: list[str] = []
+        self.reload_calls = 0
+        self.token_failures = 0
+        self.raise_on_posts: set[int] = set()
+        self.post_error_exc: Exception | None = None
+
+    def reload(self) -> None:
+        self.reload_calls += 1
 
     def post_get(self, endpoint, payload):
         self.posts.append((endpoint, payload))
+        if self.token_failures > 0:
+            self.token_failures -= 1
+            raise ResponseErrorWrongSessionToken("wrong session token", 125003)
+        if len(self.posts) in self.raise_on_posts and self.post_error_exc is not None:
+            raise self.post_error_exc
         if self.responses:
             return self.responses.pop(0)
         return {}
@@ -137,6 +151,83 @@ def test_ussd_release_uses_get() -> None:
     assert conn.gets == ["ussd/release"]
 
 
+def test_stk_post_refreshes_tokens_and_retries_wrong_token() -> None:
+    responses = [menu_resp(), {"CmdType": "99", "CmdIndex": "7", "STKData": {}}]
+    adapter, _client, conn = make_adapter(responses)
+    conn.token_failures = 1  # first STK post raises 125003; retry succeeds
+    result = adapter.run_stk([])
+    assert result.status == "success"
+    assert conn.reload_calls >= 2  # before the post + before the retry
+    assert len(conn.posts) == 3  # failed attempt + retry + end-session post
+
+
+def test_stk_select_sends_field_value() -> None:
+    resp = {
+        "CmdType": "0",
+        "CmdIndex": "5",
+        "STKData": {
+            "Field": [
+                {"Name": "Main title"},
+                {"Name": "Cradle", "Value": "128"},
+            ]
+        },
+    }
+    responses = [resp, {"CmdType": "99", "CmdIndex": "7", "STKData": {}}]
+    adapter, _client, conn = make_adapter(responses)
+    result = adapter.run_stk([{"action": "select", "value": "Cradle"}])
+    assert result.status == "success"
+    assert conn.posts[1][1]["Data"] == 128  # Field.Value, not position 1
+    assert conn.posts[1][1]["IsJumpPage"] == 0
+
+
+def test_stk_displaytext_waits_for_ok_step() -> None:
+    display = {
+        "CmdType": "1",
+        "CmdIndex": "0",
+        "STKData": {"TextInfo": "Please confirm", "TextFormat": "4"},
+    }
+    responses = [menu_resp(), display]
+    adapter, _client, conn = make_adapter(responses)
+    result = adapter.run_stk([{"action": "select", "value": "Balance"}])
+    assert result.status == "error"
+    assert "awaiting OK" in (result.error_detail or "")
+    assert result.steps[-1].text == "Please confirm"
+    assert len(conn.posts) == 2  # enter + select; no ack sent yet
+
+
+def test_stk_displaytext_ok_step_acks_and_continues() -> None:
+    display = {
+        "CmdType": "1",
+        "CmdIndex": "0",
+        "STKData": {"TextInfo": "Please confirm", "TextFormat": "4"},
+    }
+    responses = [menu_resp(), display, {"CmdType": "99", "CmdIndex": "7", "STKData": {}}]
+    adapter, _client, conn = make_adapter(responses)
+    result = adapter.run_stk(
+        [{"action": "select", "value": "Balance"}, {"action": "ok"}]
+    )
+    assert result.status == "success"
+    assert conn.posts[2][1]["Result"] == 1
+    assert conn.posts[2][1]["DataType"] == 0
+
+
+def test_stk_session_start_select_display_ok_flow() -> None:
+    display = {"CmdType": "1", "CmdIndex": "0", "STKData": {"TextInfo": "Please confirm"}}
+    end = {"CmdType": "99", "CmdIndex": "7", "STKData": {}}
+    adapter, _client, conn = make_adapter([menu_resp(), display, end])
+    state, _caps = adapter.stk_session_start()
+    assert state["kind"] == "menu"
+    assert [i["name"] for i in state["items"]] == ["Balance", "Help"]
+    state, _caps = adapter.stk_session_select(state, 1)
+    assert state["kind"] == "display"
+    assert state["prompt_text"] == "Please confirm"
+    assert conn.posts[1][1]["Data"] == 1
+    state, _caps = adapter.stk_session_ok(state)
+    assert state["kind"] == "ended"
+    names = [s["cmd_type_name"] for s in state["transcript"]]
+    assert names == ["SetupMenu", "DisplayText", "EndSession"]
+
+
 def test_stk_select_display_end_success() -> None:
     responses = [
         menu_resp(),
@@ -144,7 +235,7 @@ def test_stk_select_display_end_success() -> None:
         {"CmdType": "99", "CmdIndex": "7", "STKData": {}},
     ]
     adapter, _client, conn = make_adapter(responses)
-    result = adapter.run_stk([{"action": "select", "value": "Balance"}])
+    result = adapter.run_stk([{"action": "select", "value": "Balance"}, {"action": "ok"}])
     assert result.status == "success"
     assert [s.cmd_type for s in result.steps] == [0, 1, 99]
     assert result.steps[0].items == ["Balance", "Help"]
