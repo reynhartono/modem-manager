@@ -1,0 +1,23 @@
+# Secrets / local config — never commit
+.env
+config.yaml
+config.local.yaml
+router_config.json
+secrets.env
+
+# Archive DB and backups
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# Python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

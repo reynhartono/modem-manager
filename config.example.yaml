@@ -1,0 +1,33 @@
+# modem-sms-archive — example config (placeholders only).
+# Copy to config.yaml (gitignored). Secrets come from the env file, not here:
+# this file references env var names, it does not hold passwords.
+
+poll:
+  sms_seconds: 60        # sms-count check cadence
+  status_seconds: 60     # signal/status/traffic cadence
+  full_sync_seconds: 300 # full inbox+outbox reconciliation cadence
+
+archive:
+  db_path: ./data/modem_sms_archive.db
+  mark_read_after_archive: false   # default: leave modem copy unread state alone
+  modem_cleanup_after_archive: false  # opt-in only; see docs/03-database.md
+
+api:
+  host: 0.0.0.0
+  port: 8090
+  token_env: API_TOKEN     # Bearer token; required
+  send_rate_spacing_seconds: 5  # min gap between modem sends
+
+modems:
+  - id: modem-1
+    brand: huawei          # huawei | zte | netgear | glinet | tplink
+    url_env: MODEM_1_URL
+    username_env: MODEM_1_USERNAME
+    password_env: MODEM_1_PASSWORD
+    enabled: true
+  - id: modem-2
+    brand: zte
+    url_env: MODEM_2_URL
+    username_env: MODEM_2_USERNAME
+    password_env: MODEM_2_PASSWORD
+    enabled: false

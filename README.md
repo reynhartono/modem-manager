@@ -1,0 +1,59 @@
+# modem-sms-archive
+
+Vendor-agnostic LTE modem tooling built around three jobs:
+
+1. **Archive SMS durably** — poll every configured modem/router, copy inbox +
+   sent messages into our own SQLite archive, back it up off-host nightly.
+   The archive survives SIM/modem storage being wiped or the modem replaced.
+2. **Programmable API** — a small token-authenticated REST API to send SMS,
+   run USSD codes, and query the archive/status. Scripts, automations, and
+   Alertmanager can drive it; no human-facing SMS panel is the point.
+3. **Grafana-stack citizen** — Prometheus `/metrics` (signal, traffic, SMS
+   counts, poll health) plus a dashboard + alert-rule design that drops into
+   an existing Prometheus/Grafana stack.
+
+> **Status: Phase 0 — design docs only.** No application code exists yet.
+> See `docs/09-roadmap.md`. Do not start a phase without an explicit go-ahead.
+
+## Why vendor-agnostic
+
+One archive/API/exporter core, many modem brands behind a single adapter
+contract: a brand registry + one abstract adapter interface + per-brand
+capability flags. First target is Huawei HiLink (B310 class) via the mature
+`huawei-lte-api` library; ZTE, Netgear, GL.iNet, and TP-Link adapters are
+planned behind the same interface.
+
+## Non-goals
+
+- Not a public/hosted SMS gateway. LAN-only, single-operator.
+- No public exposure of the API or any UI (messages contain OTPs/PII).
+- No modem firmware modification, band locking, or AT-console features in v1.
+- No second poller/session owner per modem (see invariants in `AGENTS.md`).
+
+## Docs map
+
+| Doc | Contents |
+|---|---|
+| `docs/00-glossary.md` | Terms |
+| `docs/01-domain.md` | Objects, lifecycles, rules |
+| `docs/02-adapters.md` | Vendor-agnostic adapter contract + brand matrix |
+| `docs/03-database.md` | SQLite schema intent, dedupe, backup |
+| `docs/04-architecture.md` | Components, session ownership, config/secrets |
+| `docs/05-api.md` | REST contract |
+| `docs/06-metrics-grafana.md` | Metrics, dashboard, alert rules |
+| `docs/07-backup-and-ops.md` | Backup/restore, logging, operations |
+| `docs/08-repo-structure.md` | Planned future layout (no code yet) |
+| `docs/09-roadmap.md` | Phases |
+| `docs/10-decisions-and-questions.md` | Locked defaults + open questions |
+
+## Stack lean (planned, Phase 1+)
+
+- Python 3.11+, FastAPI for API + metrics, `prometheus-client`
+- [`huawei-lte-api`](https://github.com/Salamek/huawei-lte-api) for the Huawei HiLink adapter
+- SQLite (WAL) on local disk for the archive
+- Single container, deployed LAN-only by the operator (real hostnames/ports
+  live outside this repo — see `AGENTS.md`)
+
+Phase 0 is clean-room documentation: no third-party code is copied here.
+
+Private personal repo. No license grant yet (see decisions D1).
