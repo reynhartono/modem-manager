@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modem-manager"
+version = "0.1.0"
+description = "Vendor-agnostic LTE modem manager: SMS/USSD/STK archive, API, web UI, Prometheus exporter"
+requires-python = ">=3.11"
+dependencies = [
+    "huawei-lte-api>=3.2,<4",
+    "PyYAML>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

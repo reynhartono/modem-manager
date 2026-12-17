@@ -10,6 +10,7 @@ secrets.env
 *.db-wal
 *.db-shm
 backups/
+data/
 
 # Python
 __pycache__/
