@@ -59,6 +59,7 @@ class ModemPoller:
         self._last_send_at = 0.0
         self.error_counts: dict[str, int] = {}
         self.number: str | None = None  # optional SIM MSISDN for display (config number_env)
+        self._pull_id: int | None = None  # pull batch of the current cycle (lazy)
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
@@ -103,7 +104,17 @@ class ModemPoller:
             return
         self.store.upsert_traffic(self.instance_id, traffic)
 
-    def sync_box_once(self, box: str, full: bool = False) -> dict[str, int]:
+    def _ensure_pull(self, source: str) -> int:
+        """One pull batch per poller cycle, spanning all boxes (docs/03)."""
+        if self._pull_id is None:
+            self._pull_id = self.store.start_pull(self.instance_id, source)
+        return self._pull_id
+
+    def sync_box_once(
+        self, box: str, full: bool = False, pull_id: int | None = None
+    ) -> dict[str, int]:
+        if pull_id is None:
+            pull_id = self._ensure_pull("full-sync" if full else "count-sync")
         stats = {"pages": 0, "seen": 0, "created": 0}
         seen_hashes: set[str] = set()
         page = 1
@@ -116,7 +127,7 @@ class ModemPoller:
             stats["pages"] += 1
             for msg in messages:
                 _msg_id, created = self.store.upsert_message(
-                    self.instance_id, msg
+                    self.instance_id, msg, pull_id=pull_id
                 )
                 stats["seen"] += 1
                 stats["created"] += 1 if created else 0
@@ -414,6 +425,7 @@ class ModemPoller:
     def cycle_once(self, force_full: bool = False) -> dict[str, Any]:
         summary: dict[str, Any] = {}
         errors: list[str] = []
+        self._pull_id = None
         now_mono = time.monotonic()
         now_epoch = int(time.time())
         try:

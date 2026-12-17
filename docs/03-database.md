@@ -45,6 +45,19 @@ Headers/cookies are **never** stored. Auth endpoints are never captured
 | `is_part`, `concat_ref`, `part_index`, `part_count` | multipart columns | Multipart bookkeeping, nullable |
 | `present_on_modem` | INTEGER 0/1 | Flips off when a sync no longer lists it |
 | `first_seen_at`, `last_seen_at` | INTEGER | UTC epoch seconds (archive authority) |
+| `pull_id` | INTEGER FK NULL → `pull_batches.id` | Pull batch that last listed this row (see below) |
+
+`pull_batches` (`id`, `instance_id`, `started_at`, `source`): one batch per
+poller cycle that syncs messages, spanning all boxes. Every message upsert
+in that cycle stamps the row's `pull_id` (refreshed on re-seen; rows absent
+from a full sync keep their older pull). Pre-existing rows are backfilled
+once to a per-instance `legacy-backfill` pull. Pull ids are *not* derived
+from `raw_captures`: capture rows dedupe by body hash, so a refetched
+identical page reuses its first capture id and cannot sequence pulls.
+
+Ordering everywhere (message list, thread history, conversation groups and
+previews): `pull_id DESC`, then modem date (`modem_date_epoch`, else derived
+from `modem_date_raw`) `DESC`, then `first_seen_at DESC`.
 
 Unique: `(instance_id, content_hash)`. Indexes: `(instance_id, phone,
 first_seen_at)`, `(instance_id, present_on_modem)`, `(first_seen_at)`.

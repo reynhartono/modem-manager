@@ -155,6 +155,7 @@ def create_app(
             "content": row["content"],
             "modem_date": row["modem_date_raw"],
             "modem_date_epoch": row["modem_date_epoch"],
+            "pull_id": row["pull_id"] if "pull_id" in row.keys() else None,
             "read": bool(row["read"]),
             "is_part": bool(row["is_part"]),
             "present_on_modem": bool(row["present_on_modem"]),
