@@ -1,0 +1,132 @@
+"""Canonical adapter contract (docs/01-domain.md, docs/02-adapters.md).
+
+Adapters return these types only — never brand dicts. Every object that
+came from a modem HTTP exchange carries the verbatim capture behind it
+(decision D11); library-parsed dicts are mapping input only.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Literal
+
+Box = Literal["inbox", "sent", "draft"]
+BOXES: tuple[str, ...] = ("inbox", "sent", "draft")
+
+
+class ModemError(Exception):
+    """Base for adapter failures surfaced to core."""
+
+
+class SessionExpiredError(ModemError):
+    """Modem session died and relogin did not recover it."""
+
+
+class ModemAuthError(ModemError):
+    """Configured credentials were rejected by the modem."""
+
+
+class NotSupportedError(ModemError):
+    """Operation outside this adapter's capabilities (maps to HTTP 501)."""
+
+
+@dataclass(frozen=True)
+class RawCapture:
+    """One verbatim HTTP exchange (request + response bodies as sent)."""
+
+    endpoint: str
+    method: str
+    request_body: str | None
+    response_body: str
+    http_status: int
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    supports_inbox: bool = True
+    supports_outbox: bool = False
+    supports_draft: bool = False
+    supports_mark_read: bool = False
+    supports_delete: bool = False
+    supports_ussd: bool = False
+    supports_stk: bool = False
+    supports_contacts: bool = False
+    needs_username: bool = True
+
+
+@dataclass
+class Message:
+    modem_index: str
+    box: str
+    phone: str
+    content: str
+    modem_date_raw: str
+    modem_date_epoch: int | None
+    read: bool
+    is_part: bool = False
+    concat_ref: str | None = None
+    part_index: int | None = None
+    part_count: int | None = None
+    raw_capture: RawCapture | None = None
+    raw_element: str | None = None
+
+
+@dataclass
+class SignalInfo:
+    rsrp_dbm: int | None = None
+    rsrq_db: float | None = None
+    sinr_db: float | None = None
+    rssi_dbm: int | None = None
+    signal_bars: int | None = None
+    network_type: str | None = None
+    band: str | None = None
+    cell_id: str | None = None
+    plmn: str | None = None
+    operator: str | None = None
+    raw_capture: RawCapture | None = None
+    status_capture: RawCapture | None = None
+
+
+@dataclass
+class DeviceInfo:
+    model: str | None = None
+    firmware: str | None = None
+    raw_capture: RawCapture | None = None
+
+
+def _check_box(box: str) -> str:
+    if box not in BOXES:
+        raise ValueError(f"unknown box {box!r}; expected one of {BOXES}")
+    return box
+
+
+class ModemAdapter(ABC):
+    """One adapter instance per modem instance, owned by its poller."""
+
+    slug: str = ""
+    capabilities: Capabilities = Capabilities()
+
+    def __init__(self, instance_id: str) -> None:
+        self.instance_id = instance_id
+
+    @abstractmethod
+    def check_health(self) -> DeviceInfo:
+        """Lightweight authenticated call proving the session works."""
+
+    @abstractmethod
+    def get_status(self) -> SignalInfo:
+        """Current signal/status sample."""
+
+    @abstractmethod
+    def get_sms_count(self, box: str) -> int:
+        """Message count for one box."""
+
+    @abstractmethod
+    def get_messages(
+        self, box: str, page: int = 1, page_size: int = 20
+    ) -> list[Message]:
+        """One page of messages for a box, newest first."""
+
+    def close(self) -> None:
+        """Release the modem session. Default: nothing to release."""
