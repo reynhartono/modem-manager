@@ -124,6 +124,12 @@ verified live (never claim hardware-verified behavior from fake tests).
 
 ### Phase 5 findings so far (ZTE skeleton)
 
+- UI: Design A (Ops Light) adopted from the revamp mock and implemented in
+  the real UI — sidebar layout, conversations grouped by modem + number
+  with paging/search and capped previews, thread-locked replies, paged
+  thread history (latest first), and a USSD modem picker that shows the
+  configured SIM number (`number_env`, optional).
+
 - ZTE is registered in the brand factory as a skeleton: all capabilities
   `False`, every operation raises `NotSupportedError` cleanly (tested).
   Blocker: no ZTE LTE/SMS hardware exists in the lab to spike — the LAN

@@ -7,97 +7,113 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>modem-manager</h1>
-  <nav id="main-nav" hidden>
-    <button data-tab="dashboard" class="active">Dashboard</button>
-    <button data-tab="messages">Messages</button>
-    <button data-tab="ussd">USSD</button>
-    <button data-tab="stk">SIM Toolkit</button>
-    <button data-tab="status">Status</button>
-    <button id="logout-btn">Log out</button>
-  </nav>
-</header>
-
-<section id="login-view">
-  <h2>Sign in</h2>
-  <p>Paste the API token. It is exchanged for a session cookie; the token
-     itself is never stored by this page.</p>
-  <form id="login-form">
-    <input type="password" id="login-token" autocomplete="current-password"
-           placeholder="API token" required>
-    <button type="submit">Log in</button>
+<div id="login-view" class="login-wrap">
+  <form id="login-form" class="card login-card">
+    <h1>modem-manager</h1>
+    <p class="muted">Enter the API token to sign in. It is exchanged for a session cookie; the token itself is never stored by this page.</p>
+    <input id="login-token" type="password" placeholder="API token" autocomplete="current-password">
+    <button class="btn primary block" type="submit">Sign in</button>
+    <p id="login-error" class="error"></p>
   </form>
-  <p id="login-error" class="error"></p>
-</section>
+</div>
 
-<main id="app-view" hidden>
-  <section id="tab-dashboard" class="tab">
-    <h2>Dashboard</h2>
-    <div id="dashboard-cards"></div>
-  </section>
+<div id="app-view" class="shell" hidden>
+  <aside class="side">
+    <div class="brand"><span class="logo">M</span><span>modem-manager</span></div>
+    <nav class="nav">
+      <button data-tab="dashboard" class="nav-btn active"><span>▦</span>Dashboard</button>
+      <button data-tab="messages" class="nav-btn"><span>✉</span>Messages<span class="badge" id="unread-badge" hidden>0</span></button>
+      <button data-tab="ussd" class="nav-btn"><span>⌨</span>USSD console</button>
+      <button data-tab="stk" class="nav-btn"><span>▣</span>SIM Toolkit</button>
+      <button data-tab="status" class="nav-btn"><span>◉</span>Status</button>
+    </nav>
+    <div class="side-modems">
+      <div class="side-label">Modems</div>
+      <div id="side-modems"></div>
+      <button id="logout-btn" class="btn ghost block" type="button">Log out</button>
+    </div>
+  </aside>
 
-  <section id="tab-messages" class="tab" hidden>
-    <h2>Messages</h2>
-    <form id="message-search">
-      <select id="ms-instance"><option value="">all instances</option></select>
-      <input id="ms-phone" placeholder="phone">
-      <select id="ms-box">
-        <option value="">all boxes</option>
-        <option value="inbox">inbox</option>
-        <option value="sent">sent</option>
-        <option value="draft">draft</option>
-      </select>
-      <input id="ms-q" placeholder="search content">
-      <button type="submit">Search</button>
-    </form>
-    <div id="message-list"></div>
-    <button id="ms-more" type="button" hidden>Load more</button>
-    <div id="message-detail"></div>
+  <main class="main">
+    <section id="tab-dashboard" class="tab">
+      <div class="pagehead"><div><h1>Dashboard</h1><p class="sub">Live status per modem</p></div></div>
+      <div id="dash-grid" class="grid"></div>
+    </section>
 
-    <h3>Send SMS</h3>
-    <form id="send-form">
-      <select id="send-instance"></select>
-      <input id="send-to" placeholder="recipient number(s), comma separated" required>
-      <input id="send-message" placeholder="message" required>
-      <button type="submit">Send</button>
-    </form>
-    <p id="send-status"></p>
-  </section>
+    <section id="tab-messages" class="tab" hidden>
+      <div class="pagehead">
+        <div><h1>Messages</h1><p class="sub">Grouped by modem + number · latest first</p></div>
+        <button class="btn ghost" id="conv-new" type="button">+ New message</button>
+      </div>
+      <div class="msg-layout">
+        <div class="conv-pane card">
+          <div class="pane-head"><h2>Conversations</h2><span class="muted tiny" id="conv-count"></span></div>
+          <input id="msg-search" type="search" placeholder="Search number or content…">
+          <div id="conv-list"></div>
+          <button class="btn ghost block" id="conv-more" type="button" hidden>Load more</button>
+        </div>
+        <div class="thread-pane card">
+          <div id="thread-head" class="thread-head muted">Select a conversation, or start a new message</div>
+          <button class="btn ghost block" id="thread-older" type="button" hidden>↑ Load older messages</button>
+          <div id="thread-body" class="thread-body"></div>
+          <div id="msg-detail" class="detail" hidden>
+            <div class="detail-meta" id="detail-meta"></div>
+            <p id="detail-content"></p>
+            <div class="detail-actions">
+              <button class="btn ghost" id="detail-raw-btn" type="button">Show raw capture</button>
+              <button class="btn ghost danger" id="detail-delete-btn" type="button">Delete modem copy</button>
+            </div>
+            <pre id="msg-raw" hidden></pre>
+          </div>
+          <form id="compose-form" class="compose">
+            <select id="compose-instance" aria-label="Send from modem"></select>
+            <input id="compose-to" placeholder="Receiver number">
+            <input id="compose-text" placeholder="Type a message…">
+            <button class="btn primary" type="submit">Send</button>
+          </form>
+          <p class="muted tiny" id="compose-hint">In a thread, replies go to that thread's number via that thread's modem automatically.</p>
+        </div>
+      </div>
+    </section>
 
-  <section id="tab-ussd" class="tab" hidden>
-    <h2>USSD console</h2>
-    <form id="ussd-form">
-      <select id="ussd-instance"></select>
-      <input id="ussd-code" placeholder="operator-supplied code, e.g. *123#" required>
-      <button type="submit">Run</button>
-    </form>
-    <div id="ussd-transcript"></div>
-    <form id="ussd-reply-form" hidden>
-      <input id="ussd-reply-text" placeholder="reply" required>
-      <button type="submit">Reply</button>
-      <button type="button" id="ussd-release-btn">Release</button>
-    </form>
-  </section>
+    <section id="tab-ussd" class="tab" hidden>
+      <div class="pagehead"><div><h1>USSD console</h1><p class="sub">Interactive sessions run through the chosen modem's poller</p></div></div>
+      <form id="ussd-form" class="ussd-bar card">
+        <label class="fld">Modem
+          <select id="ussd-instance"></select>
+        </label>
+        <label class="fld grow">Code
+          <input id="ussd-code" value="*123#" placeholder="*123#">
+        </label>
+        <button class="btn primary" type="submit">Run</button>
+      </form>
+      <p class="muted" id="ussd-number-hint" style="margin-top:0"></p>
+      <div id="ussd-log" class="term card"><p class="muted">No session yet.</p></div>
+      <form id="ussd-reply-form" class="ussd-bar card" hidden>
+        <input id="ussd-reply-text" class="grow" placeholder="Reply text">
+        <button class="btn primary" type="submit">Send reply</button>
+        <button class="btn ghost" type="button" id="ussd-release">Release</button>
+      </form>
+    </section>
 
-  <section id="tab-stk" class="tab" hidden>
-    <h2>SIM Toolkit browser</h2>
-    <p>Scripted runs only: <code>select</code> / <code>input</code> / <code>back</code>.
-       Sensitive commands abort the run (<code>blocked_cmdtype</code>).</p>
-    <form id="stk-form">
-      <select id="stk-instance"></select>
-      <button type="submit">Run script</button>
-    </form>
-    <textarea id="stk-script" rows="8" cols="70">[{"action": "select", "value": 1}]</textarea>
-    <div id="stk-result"></div>
-  </section>
+    <section id="tab-stk" class="tab" hidden>
+      <div class="pagehead"><div><h1>SIM Toolkit</h1><p class="sub">Scripted run: one JSON step per line — select / input / back</p></div></div>
+      <div class="card">
+        <label class="fld">Modem <select id="stk-instance"></select></label>
+        <textarea id="stk-script" rows="5" placeholder='{"action":"select","value":"Carrier Balance"}'></textarea>
+        <div class="row-end"><button class="btn primary" id="stk-run" type="button">Run script</button></div>
+        <p class="muted tiny">Menu items from a finished run appear below its steps — clicking one appends a select step (a run re-executes the whole script from the start). Sensitive commands abort the run as blocked_cmdtype.</p>
+      </div>
+      <div id="stk-steps" class="card" style="margin-top:14px" hidden></div>
+    </section>
 
-  <section id="tab-status" class="tab" hidden>
-    <h2>Instance status</h2>
-    <div id="status-body"></div>
-  </section>
-</main>
-
+    <section id="tab-status" class="tab" hidden>
+      <div class="pagehead"><div><h1>Status</h1><p class="sub">Instances, sync state, identity</p></div></div>
+      <div id="status-bodies" class="grid"></div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

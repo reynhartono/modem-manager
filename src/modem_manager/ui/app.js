@@ -1,12 +1,36 @@
-/* modem-manager UI: vanilla JS API client only (docs/04, D14).
+/* modem-manager UI — Design A "Ops Light", vanilla JS API client only (D14).
    The browser never talks to a modem; every action goes through the REST API. */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]));
+
 let instances = [];
 let activeUssdRun = null;
-let pollTimer = null;
-let messageOffset = 0;
+let ussdTimer = null;
+let stkTimer = null;
+
+/* Conversations + thread state (grouped by modem + number, paged, latest first). */
+const CONV_PAGE = 30;
+const THREAD_PAGE = 50;
+let convOffset = 0;
+let convTotal = 0;
+let convQuery = "";
+let convLoaded = false;
+let activeThread = null; // {instance, phone} | null (null = composing new)
+let threadMsgs = [];     // ascending for display
+let threadOffset = 0;
+let threadTotal = 0;
+let msgById = new Map();
+let selectedMsg = null;
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 3200);
+}
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -25,175 +49,409 @@ async function api(path, options = {}) {
   return body;
 }
 
-function esc(text) {
-  return String(text ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
+async function apiText(path) {
+  const res = await fetch(path, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
 }
 
 function fmtTime(epoch) {
   if (!epoch) return "—";
   return new Date(epoch * 1000).toLocaleString();
 }
-
-function showApp() {
-  $("login-view").hidden = true;
-  $("app-view").hidden = false;
-  $("main-nav").hidden = false;
+function fmtClock(epoch) {
+  if (!epoch) return "—";
+  return new Date(epoch * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function fmtBytes(n) {
+  if (n == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = Number(n), i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+/* Prometheus text scrape is open between LAN peers; dashboard numbers come
+   from it (unread / month bytes / archived) without extra API surface. */
+function parseMetrics(text) {
+  const out = new Map(); // key: name|sorted-labels -> value
+  for (const line of text.split("\n")) {
+    const m = line.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+(-?[\d.eE+-]+)$/);
+    if (!m) continue;
+    const labels = {};
+    if (m[2]) for (const kv of m[2].matchAll(/(\w+)="((?:[^"\\]|\\.)*)"/g)) labels[kv[1]] = kv[2];
+    out.set(`${m[1]}|${Object.entries(labels).sort().map(([k, v]) => `${k}=${v}`).join(",")}`, Number(m[3]));
+  }
+  return (name, want = {}) => {
+    for (const [key, value] of out) {
+      const [n, labelStr] = key.split("|");
+      if (n !== name) continue;
+      const labels = {};
+      if (labelStr) for (const pair of labelStr.split(",")) { const [k, v] = pair.split("="); labels[k] = v; }
+      if (Object.entries(want).every(([k, v]) => labels[k] === v)) return value;
+    }
+    return null;
+  };
+}
+
+function modemLabel(inst) {
+  const bits = [inst.id];
+  if (inst.number) bits.push(inst.number);
+  if (inst.model) bits.push(inst.model);
+  return bits.join(" · ");
+}
+function instanceById(id) { return instances.find((i) => i.id === id) || null; }
+
+function showApp() { $("login-view").hidden = true; $("app-view").hidden = false; }
 function showLogin(message) {
-  $("login-view").hidden = false;
-  $("app-view").hidden = true;
-  $("main-nav").hidden = true;
+  $("login-view").hidden = false; $("app-view").hidden = true;
   if (message) $("login-error").textContent = message;
 }
 
 function fillInstanceSelects() {
-  for (const id of ["ms-instance", "send-instance", "ussd-instance", "stk-instance"]) {
+  for (const id of ["compose-instance", "ussd-instance", "stk-instance"]) {
     const select = $(id);
     const current = select.value;
-    select.innerHTML = id === "ms-instance" ? '<option value="">all instances</option>' : "";
+    select.innerHTML = "";
     for (const inst of instances) {
       const opt = document.createElement("option");
       opt.value = inst.id;
-      opt.textContent = `${inst.id} (${inst.brand}${inst.model ? " " + inst.model : ""})`;
+      opt.textContent = modemLabel(inst);
       select.appendChild(opt);
     }
     if (current) select.value = current;
   }
+  $("side-modems").innerHTML = instances.map((inst) =>
+    `<div class="side-modem" title="${esc(modemLabel(inst))}"><span class="ok-dot ${inst.up ? "" : "down"}"></span><b>${esc(inst.id)}</b><span class="num">${esc(inst.number || inst.model || "")}</span></div>`).join("");
+  updateUssdHint();
+}
+
+function updateUssdHint() {
+  const inst = instanceById($("ussd-instance").value);
+  const el = $("ussd-number-hint");
+  if (!inst) { el.textContent = ""; return; }
+  el.textContent = inst.number
+    ? `Sending from ${inst.id} · ${inst.number}${inst.model ? ` · ${inst.model}` : ""}`
+    : `Sending from ${inst.id}${inst.model ? ` · ${inst.model}` : ""} · no number configured (set MODEM_1_NUMBER in .env)`;
+}
+
+/* ---------------- Dashboard ---------------- */
+function drawSpark(canvas, samples) {
+  if (!canvas) return;
+  const pts = samples.map((s) => s.rsrp_dbm).filter((v) => v != null);
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height, pad = 8;
+  ctx.clearRect(0, 0, W, H);
+  if (pts.length < 2) return;
+  const min = Math.min(-105, ...pts) - 2, max = Math.max(-60, ...pts) + 2;
+  const x = (i) => pad + i * (W - 2 * pad) / (pts.length - 1);
+  const y = (v) => H - pad - ((v - min) / (max - min)) * (H - 2 * pad);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2563eb";
+  ctx.beginPath();
+  pts.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.lineTo(x(pts.length - 1), H - pad); ctx.lineTo(x(0), H - pad); ctx.closePath();
+  ctx.globalAlpha = 0.15; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
 }
 
 async function loadDashboard() {
-  const cards = $("dashboard-cards");
-  cards.innerHTML = "";
+  const grid = $("dash-grid");
+  grid.innerHTML = `<p class="muted">Loading…</p>`;
+  let metric = () => null;
+  try { metric = parseMetrics(await apiText("/metrics")); } catch (_) { /* numbers fall back to — */ }
+  const cards = [];
+  let unreadTotal = 0;
   for (const inst of instances) {
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML = `<h3>${esc(inst.id)}</h3><p>model: ${esc(inst.model || "—")}<br>
-      firmware: ${esc(inst.firmware || "—")}<br>up: ${inst.up ? "yes" : "no"}<br>
-      last poll: ${fmtTime(inst.last_poll_at)}</p><p class="signal">loading signal…</p>`;
-    cards.appendChild(card);
+    let samples = [];
     try {
-      const since = Math.floor(Date.now() / 1000) - 3600;
-      const data = await api(`/modems/${encodeURIComponent(inst.id)}/signal?since=${since}&limit=5`);
-      const last = data.samples[data.samples.length - 1];
-      const el = card.querySelector(".signal");
-      el.textContent = last
-        ? `RSRP ${last.rsrp_dbm ?? "—"} dBm · RSRQ ${last.rsrq_db ?? "—"} dB · SINR ${last.sinr_db ?? "—"} dB · bars ${last.signal_bars ?? "—"} · ${last.network_type ?? ""}`
-        : "no signal sample yet";
-    } catch (_) { /* keep card readable */ }
+      const since = Math.floor(Date.now() / 1000) - 86400;
+      const data = await api(`/modems/${encodeURIComponent(inst.id)}/signal?since=${since}&limit=500`);
+      samples = data.samples || [];
+    } catch (_) { /* card still renders */ }
+    const last = samples[samples.length - 1] || {};
+    const bars = Math.max(0, Math.min(5, last.signal_bars ?? 0));
+    const gauge = Array.from({ length: 5 }, (_, i) =>
+      `<div class="seg ${i < bars ? "on" : ""}" style="height:${8 + (i + 1) * 6}px"></div>`).join("");
+    const up = metric("modem_month_bytes", { instance: inst.id, direction: "up" });
+    const down = metric("modem_month_bytes", { instance: inst.id, direction: "down" });
+    const unread = metric("modem_sms_unread", { instance: inst.id });
+    if (unread != null) unreadTotal += unread;
+    const arch = (box) => metric("modem_sms_archived", { instance: inst.id, box });
+    const maxBar = Math.max(up || 0, down || 0, 1);
+    const tbar = (lbl, val, cls) =>
+      `<div class="tbar ${cls}"><div class="lbl"><span>${lbl}</span><b>${fmtBytes(val)}</b></div><div class="track"><div class="fill" style="width:${val == null ? 0 : Math.round((val / maxBar) * 100)}%"></div></div></div>`;
+    cards.push(`
+      <div class="card span2">
+        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? "● up" : "○ down"}${inst.number ? ` · ${esc(inst.number)}` : ""}</span></div>
+        <div class="signal-row">
+          <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
+          <div class="gauge">${gauge}</div>
+          <div class="kv">
+            <div><span>RSRQ</span><b>${last.rsrq_dbm ?? last.rsrq_db ?? "—"} dB</b></div>
+            <div><span>SINR</span><b>${last.sinr_db ?? "—"} dB</b></div>
+            <div><span>Network</span><b>${esc(last.network_type || "—")}${last.band ? " · " + esc(last.band) : ""}</b></div>
+            <div><span>Sampled</span><b>${fmtClock(last.sampled_at)}</b></div>
+          </div>
+        </div>
+        <canvas class="spark" data-spark="${esc(inst.id)}" width="720" height="110"></canvas>
+        <p class="muted tiny" style="margin:4px 0 0">RSRP last 24h (poll samples)</p>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h2>This month · ${esc(inst.id)}</h2></div>
+        ${tbar("Download", down, "")}${tbar("Upload", up, "up")}
+        <p class="muted tiny">Modem month counters (mock-free: live /metrics).</p>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h2>Inbox · ${esc(inst.id)}</h2></div>
+        <div class="bignum"><span>${unread ?? "—"}</span><small>unread</small></div>
+        <p class="muted">${arch("inbox") ?? "—"} archived inbox · ${arch("sent") ?? "—"} sent · ${arch("draft") ?? "—"} draft</p>
+        <button class="btn ghost" data-goto-messages>Open messages →</button>
+      </div>`);
+  }
+  grid.innerHTML = cards.join("") || `<p class="muted">No modems configured.</p>`;
+  grid.querySelectorAll("[data-goto-messages]").forEach((b) => { b.onclick = () => switchTab("messages"); });
+  const badge = $("unread-badge");
+  badge.textContent = unreadTotal; badge.hidden = unreadTotal === 0;
+  for (const canvas of grid.querySelectorAll("canvas.spark")) {
+    const instId = canvas.dataset.spark;
+    try {
+      const since = Math.floor(Date.now() / 1000) - 86400;
+      const data = await api(`/modems/${encodeURIComponent(instId)}/signal?since=${since}&limit=500`);
+      drawSpark(canvas, data.samples || []);
+    } catch (_) { /* leave blank */ }
   }
 }
 
-async function runMessageSearch(ev, append = false) {
-  if (ev) ev.preventDefault();
-  if (!append) messageOffset = 0;
-  const params = new URLSearchParams();
-  const set = (k, v) => { if (v) params.set(k, v); };
-  set("instance", $("ms-instance").value);
-  set("phone", $("ms-phone").value.trim());
-  set("box", $("ms-box").value);
-  set("q", $("ms-q").value.trim());
-  params.set("limit", "100");
-  params.set("offset", String(messageOffset));
+/* ---------------- Messages: conversations (paged, grouped) ---------------- */
+function conversationKey(c) { return `${c.instance_id}|${c.phone}`; }
+function isActiveConv(c) {
+  return activeThread && c.instance_id === activeThread.instance && c.phone === activeThread.phone;
+}
+
+async function loadConversations(reset) {
+  if (reset) { convOffset = 0; }
+  const params = new URLSearchParams({ limit: String(CONV_PAGE), offset: String(convOffset) });
+  if (convQuery) params.set("q", convQuery);
+  const data = await api(`/conversations?${params}`);
+  convTotal = data.total;
+  const list = $("conv-list");
+  if (reset) list.innerHTML = "";
+  for (const conv of data.conversations) {
+    const btn = document.createElement("button");
+    btn.className = "conv" + (isActiveConv(conv) ? " active" : "");
+    btn.dataset.key = conversationKey(conv);
+    const digits = String(conv.phone).replace(/\D/g, "");
+    btn.innerHTML = `<span class="avatar">${esc(digits.slice(-2) || "•")}</span>
+      <span class="meta">
+        <span class="top"><span class="phone" title="${esc(conv.phone)}">${esc(conv.phone)}</span><span class="inst">${esc(conv.instance_id)}</span></span>
+        <span class="prev" title="${esc(conv.last_preview)}">${esc(conv.last_preview)}</span>
+      </span>
+      ${conv.unread ? `<span class="unread">${conv.unread}</span>` : ""}`;
+    btn.onclick = () => openThread(conv.instance_id, conv.phone);
+    list.appendChild(btn);
+  }
+  convOffset += data.conversations.length;
+  convLoaded = true;
+  $("conv-count").textContent = `${Math.min(convOffset, convTotal)} / ${convTotal}`;
+  $("conv-more").hidden = convOffset >= convTotal;
+  if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">No conversations${convQuery ? " match the search" : " yet"}.</p>`;
+}
+
+/* ---------------- Messages: thread (paged, latest first from API) ---------------- */
+function renderThread(scrollBottom) {
+  const body = $("thread-body");
+  const prevH = body.scrollHeight, prevTop = body.scrollTop;
+  body.innerHTML = threadMsgs.map((m) => {
+    const dir = m.box === "sent" ? "out" : "in";
+    const when = fmtClock(m.modem_date_epoch ?? m.first_seen_at);
+    return `<div class="bubble ${dir}${m.box === "draft" ? " draft" : ""}${selectedMsg === m.id ? " selected" : ""}" data-msg="${m.id}">${esc(m.content)}<span class="t">${esc(m.box)} · ${esc(m.modem_date || "")} · ${when}</span></div>`;
+  }).join("") || `<p class="muted">No messages in this thread yet.</p>`;
+  body.querySelectorAll(".bubble").forEach((el) => {
+    el.onclick = () => selectMessage(Number(el.dataset.msg));
+  });
+  if (scrollBottom) body.scrollTop = body.scrollHeight;
+  else body.scrollTop = prevTop + (body.scrollHeight - prevH);
+}
+
+async function loadThreadPage(reset) {
+  if (!activeThread) return;
+  if (reset) { threadOffset = 0; threadMsgs = []; msgById = new Map(); selectedMsg = null; hideDetail(); }
+  const params = new URLSearchParams({
+    instance: activeThread.instance, phone: activeThread.phone,
+    limit: String(THREAD_PAGE), offset: String(threadOffset),
+  });
   const data = await api(`/messages?${params}`);
-  const list = $("message-list");
-  if (!append) list.innerHTML = `<p>${data.total} message(s)</p>`;
-  messageOffset += data.messages.length;
-  $("ms-more").hidden = messageOffset >= data.total;
-  for (const msg of data.messages) {
-    const row = document.createElement("button");
-    row.className = "message-row";
-    row.textContent = `${msg.read ? "✓" : "●"} ${msg.modem_date} ${msg.phone} — ${msg.content.slice(0, 80)}`;
-    row.onclick = () => showMessageDetail(msg.id);
-    list.appendChild(row);
-  }
+  threadTotal = data.total;
+  const pageAsc = [...data.messages].reverse(); // API is latest-first; display oldest→newest
+  for (const m of pageAsc) msgById.set(m.id, m);
+  threadMsgs = reset ? pageAsc : [...pageAsc, ...threadMsgs];
+  threadOffset += data.messages.length;
+  $("thread-older").hidden = threadOffset >= threadTotal;
+  renderThread(reset);
 }
 
-async function showMessageDetail(id) {
-  const msg = await api(`/messages/${id}`);
-  const detail = $("message-detail");
-  detail.innerHTML = `<h3>Message ${esc(msg.modem_index)} (${esc(msg.box)})</h3>
-    <p>from/to: ${esc(msg.phone)}<br>modem date: ${esc(msg.modem_date)}<br>
-    read: ${msg.read} · on modem: ${msg.present_on_modem}</p>
-    <pre>${esc(msg.content)}</pre>
-    <button id="raw-btn">Show raw capture</button><pre id="raw-out"></pre>
-    <button id="delete-btn">Delete modem copy</button>`;
-  $("raw-btn").onclick = async () => {
-    const raw = await api(`/messages/${id}?raw=true`);
-    $("raw-out").textContent = JSON.stringify(
-      { raw_element: raw.raw_element, raw_capture: raw.raw_capture }, null, 2);
-  };
-  $("delete-btn").onclick = async () => {
-    const res = await api(`/messages/${id}/delete-modem-copy`, { method: "POST", body: "{}" });
-    detail.insertAdjacentHTML("beforeend", `<p>delete queued as command ${res.command_id}</p>`);
-  };
+async function openThread(instance, phone) {
+  activeThread = { instance, phone };
+  document.querySelectorAll(".conv").forEach((el) => {
+    el.classList.toggle("active", el.dataset.key === `${instance}|${phone}`);
+  });
+  $("thread-head").textContent = `${phone} · via ${instance}`;
+  $("thread-head").classList.remove("muted");
+  const to = $("compose-to");
+  to.value = phone; to.readOnly = true; to.title = "Replies go to this thread's number";
+  const sel = $("compose-instance");
+  sel.value = instance; sel.disabled = true;
+  $("compose-hint").textContent = `Replying as ${instance} to ${phone} — the thread's modem and number are locked in.`;
+  try { await loadThreadPage(true); } catch (err) { toast(err.message); }
 }
 
-async function pollCommand(commandId, statusEl) {
+function startNewMessage() {
+  activeThread = null;
+  selectedMsg = null;
+  threadMsgs = []; threadOffset = 0; threadTotal = 0;
+  document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));
+  $("thread-head").textContent = "New message";
+  $("thread-older").hidden = true;
+  $("thread-body").innerHTML = `<p class="muted">Pick the sending modem and type a receiver number.</p>`;
+  hideDetail();
+  const to = $("compose-to");
+  to.value = ""; to.readOnly = false;
+  $("compose-instance").disabled = false;
+  $("compose-hint").textContent = "New message: choose modem + receiver explicitly.";
+  $("compose-text").focus();
+}
+
+function hideDetail() { $("msg-detail").hidden = true; selectedMsg = null; }
+
+async function selectMessage(id) {
+  selectedMsg = id;
+  document.querySelectorAll(".bubble").forEach((el) => el.classList.toggle("selected", Number(el.dataset.msg) === id));
+  try {
+    const msg = await api(`/messages/${id}`);
+    $("detail-meta").textContent =
+      `${msg.instance_id} · ${msg.box} · modem idx ${msg.modem_index} · ${msg.modem_date || ""} · read:${msg.read} · on-modem:${msg.present_on_modem}`;
+    $("detail-content").textContent = msg.content;
+    const raw = $("msg-raw");
+    raw.hidden = true; raw.textContent = "";
+    $("msg-detail").hidden = false;
+    $("detail-raw-btn").onclick = async () => {
+      const full = await api(`/messages/${id}?raw=true`);
+      raw.textContent = JSON.stringify({ raw_element: full.raw_element, raw_capture: full.raw_capture }, null, 2);
+      raw.hidden = false;
+    };
+    $("detail-delete-btn").onclick = async () => {
+      const res = await api(`/messages/${id}/delete-modem-copy`, { method: "POST", body: "{}" });
+      toast(`Delete modem copy queued as command ${res.command_id}`);
+      hideDetail();
+      if (activeThread) await loadThreadPage(true);
+    };
+  } catch (err) { toast(err.message); }
+}
+
+async function pollCommand(commandId, label) {
   for (let i = 0; i < 60; i++) {
     const cmd = await api(`/commands/${commandId}`);
-    statusEl.textContent = `command ${cmd.id}: ${cmd.status}`;
-    if (["success", "error", "unsupported"].includes(cmd.status)) return cmd;
+    if (["success", "error", "unsupported"].includes(cmd.status)) {
+      toast(`${label} command ${cmd.id}: ${cmd.status}`);
+      return cmd;
+    }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  statusEl.textContent = "command still pending…";
+  toast(`${label} command ${commandId} still pending — check back in Messages.`);
   return null;
 }
 
+/* ---------------- USSD ---------------- */
+function ussdLogLine(html, cls = "") {
+  const log = $("ussd-log");
+  if (log.querySelector(".muted")) log.innerHTML = "";
+  const p = document.createElement("p");
+  if (cls) p.className = cls;
+  p.innerHTML = html;
+  log.appendChild(p);
+  log.scrollTop = log.scrollHeight;
+}
+
 async function pollUssdRun(runId) {
-  clearTimeout(pollTimer);
+  clearTimeout(ussdTimer);
   const tick = async () => {
     try {
       const run = await api(`/ussd/${runId}`);
-      const transcript = $("ussd-transcript");
-      transcript.innerHTML = `<p>run ${run.id} · ${esc(run.status)}</p>` +
-        run.steps.map((s) => `<div><b>${esc(s.type)}</b>: <pre>${esc(s.text)}</pre></div>`).join("") +
-        (run.final_text ? `<pre>${esc(run.final_text)}</pre>` : "");
+      const log = $("ussd-log");
+      log.innerHTML = `<p class="sys">run ${run.id} · ${esc(run.instance_id)} · status ${esc(run.status)}</p>` +
+        (run.steps || []).map((s) => {
+          const cls = s.type === "final" ? "final" : s.type === "error" ? "err" : s.type === "send" ? "you" : "sys";
+          return `<p class="${cls}">${esc(s.type)}: ${esc(s.text)}</p>`;
+        }).join("") +
+        (run.final_text ? `<p class="final">${esc(run.final_text)}</p>` : "");
+      log.scrollTop = log.scrollHeight;
       $("ussd-reply-form").hidden = run.status !== "running";
-      if (run.status === "running") pollTimer = setTimeout(tick, 3000);
+      if (run.status === "running") ussdTimer = setTimeout(tick, 3000);
     } catch (_) { /* transient */ }
   };
   tick();
+}
+
+/* ---------------- STK ---------------- */
+function parseStkScript() {
+  const lines = $("stk-script").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  return lines.map((line) => JSON.parse(line));
+}
+function appendStkSelect(value) {
+  const ta = $("stk-script");
+  const line = JSON.stringify({ action: "select", value });
+  ta.value = (ta.value.trim() ? ta.value.replace(/\n*$/, "\n") : "") + line + "\n";
+  toast(`Appended select step: ${line}`);
 }
 
 async function pollStkRun(runId) {
-  clearTimeout(pollTimer);
+  clearTimeout(stkTimer);
   const tick = async () => {
     try {
       const run = await api(`/stk/${runId}`);
-      const stepsHtml = run.steps.map((s) => {
-        const items = (s.items || []).map((item, i) =>
-          ` <button class="stk-item" data-value="${esc(item)}">${i + 1}. ${esc(item)}</button>`).join("");
-        return `<tr><td>${s.seq}</td><td>${esc(s.cmd_type_name)} (${s.cmd_type ?? "—"})</td>
-          <td>${esc(s.text)}${items}</td><td>${esc(JSON.stringify(s.response_sent))}</td></tr>`;
-      }).join("");
-      $("stk-result").innerHTML = `<p>run ${run.id} · ${esc(run.status)} ${esc(run.error_detail || "")}</p>
-        <table><tr><th>#</th><th>command</th><th>text / items</th><th>response sent</th></tr>${stepsHtml}</table>`;
-      document.querySelectorAll(".stk-item").forEach((btn) => {
-        btn.onclick = () => appendStkSelect(btn.dataset.value);
-      });
-      if (run.status === "pending" || run.status === "running") {
-        pollTimer = setTimeout(tick, 3000);
-      }
+      const box = $("stk-steps");
+      box.hidden = false;
+      box.innerHTML = `<div class="cardhead"><h2>Run ${run.id}</h2><span class="pill">${esc(run.status)}${run.error_detail ? " · " + esc(run.error_detail) : ""}</span></div>` +
+        (run.steps || []).map((s) => {
+          const items = (s.items || []).map((item, i) =>
+            ` <button class="stk-item-btn" data-value="${esc(item)}">${i + 1}. ${esc(item)}</button>`).join("");
+          return `<div class="stk-step"><b>#${esc(s.seq)} ${esc(s.cmd_type_name || s.cmd_type || "")}</b> — ${esc(s.text || "")}
+            ${s.response_sent ? `<span class="muted">· response: ${esc(JSON.stringify(s.response_sent))}</span>` : ""}
+            ${items ? `<div class="stk-items">${items}</div>` : ""}</div>`;
+        }).join("") +
+        `<p class="muted tiny">Transcript archived with raw captures; blocked commands abort as blocked_cmdtype.</p>`;
+      box.querySelectorAll(".stk-item-btn").forEach((btn) => { btn.onclick = () => appendStkSelect(btn.dataset.value); });
+      if (run.status === "pending" || run.status === "running") stkTimer = setTimeout(tick, 3000);
     } catch (_) { /* transient */ }
   };
   tick();
 }
 
-function appendStkSelect(value) {
-  let script = [];
-  try { script = JSON.parse($("stk-script").value || "[]"); } catch (_) { script = []; }
-  script.push({ action: "select", value });
-  $("stk-script").value = JSON.stringify(script, null, 2);
-}
-
+/* ---------------- Status ---------------- */
 async function loadStatus() {
   const health = await api("/health");
-  $("status-body").innerHTML = health.modems.map((m) =>
-    `<div class="card"><h3>${esc(m.id)}</h3><p>up: ${m.up}<br>last poll: ${fmtTime(m.last_poll_at)}<br>last error: ${esc(m.last_error || "—")}</p></div>`
-  ).join("");
+  const byId = new Map((health.modems || []).map((m) => [m.id, m]));
+  $("status-bodies").innerHTML = instances.map((inst) => {
+    const h = byId.get(inst.id) || {};
+    return `<div class="card">
+      <div class="cardhead"><h2>${esc(inst.id)}</h2><span class="pill">${inst.up ? "● up" : "○ down"}</span></div>
+      <div class="kv">
+        <div><span>Brand / model</span><b>${esc(inst.brand)}${inst.model ? " · " + esc(inst.model) : ""}</b></div>
+        <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
+        <div><span>SIM number</span><b>${esc(inst.number || "not set")}</b></div>
+        <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
+        <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
+      </div></div>`;
+  }).join("") || `<p class="muted">No modems configured.</p>`;
+}
+
+/* ---------------- Navigation / wiring ---------------- */
+async function switchTab(name) {
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${name}`; });
+  if (name === "dashboard") await loadDashboard();
+  if (name === "status") await loadStatus();
+  if (name === "messages" && !convLoaded) await loadConversations(true);
 }
 
 async function refreshInstances() {
@@ -202,17 +460,14 @@ async function refreshInstances() {
   fillInstanceSelects();
 }
 
+async function loadAll() {
+  await refreshInstances();
+  await loadDashboard();
+  await loadConversations(true);
+}
+
 function wireEvents() {
-  document.querySelectorAll("#main-nav [data-tab]").forEach((btn) => {
-    btn.onclick = async () => {
-      document.querySelectorAll("#main-nav [data-tab]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      document.querySelectorAll(".tab").forEach((s) => { s.hidden = true; });
-      $(`tab-${btn.dataset.tab}`).hidden = false;
-      if (btn.dataset.tab === "dashboard") await loadDashboard();
-      if (btn.dataset.tab === "status") await loadStatus();
-    };
-  });
+  document.querySelectorAll(".nav-btn").forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
   $("logout-btn").onclick = async () => {
     await api("/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     showLogin();
@@ -220,80 +475,101 @@ function wireEvents() {
   $("login-form").onsubmit = async (ev) => {
     ev.preventDefault();
     try {
-      await api("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ token: $("login-token").value }),
-      });
+      await api("/auth/login", { method: "POST", body: JSON.stringify({ token: $("login-token").value }) });
       $("login-token").value = "";
       $("login-error").textContent = "";
       showApp();
-      await refreshInstances();
-      await loadDashboard();
-    } catch (err) {
-      $("login-error").textContent = err.message;
-    }
+      await loadAll();
+    } catch (err) { $("login-error").textContent = err.message; }
   };
-  $("message-search").onsubmit = runMessageSearch;
-  $("ms-more").onclick = () => runMessageSearch(null, true);
-  $("send-form").onsubmit = async (ev) => {
+  let searchTimer = null;
+  $("msg-search").addEventListener("input", (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      convQuery = e.target.value.trim();
+      try { await loadConversations(true); } catch (err) { toast(err.message); }
+    }, 300);
+  });
+  $("conv-more").onclick = async () => { try { await loadConversations(false); } catch (err) { toast(err.message); } };
+  $("conv-new").onclick = startNewMessage;
+  $("thread-older").onclick = async () => { try { await loadThreadPage(false); } catch (err) { toast(err.message); } };
+  $("compose-form").onsubmit = async (ev) => {
     ev.preventDefault();
-    const to = $("send-to").value.split(",").map((s) => s.trim()).filter(Boolean);
-    const res = await api("/sms/send", {
-      method: "POST",
-      body: JSON.stringify({
-        instance: $("send-instance").value,
-        to: to.length === 1 ? to[0] : to,
-        message: $("send-message").value,
-      }),
-    });
-    await pollCommand(res.command_id, $("send-status"));
+    const message = $("compose-text").value.trim();
+    if (!message) return;
+    const instance = activeThread ? activeThread.instance : $("compose-instance").value;
+    const to = activeThread ? activeThread.phone : $("compose-to").value.trim();
+    if (!instance || !to) { toast("Choose a modem and a receiver number first."); return; }
+    try {
+      const res = await api("/sms/send", {
+        method: "POST",
+        body: JSON.stringify({
+          instance, to, message,
+          idempotency_key: `ui-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        }),
+      });
+      $("compose-text").value = "";
+      toast(`Queued as command ${res.command_id} — waiting for the poller…`);
+      await pollCommand(res.command_id, "Send");
+      await loadConversations(true);
+      if (activeThread) await loadThreadPage(true);
+      await loadDashboard();
+    } catch (err) { toast(err.message); }
   };
+  $("ussd-instance").addEventListener("change", updateUssdHint);
   $("ussd-form").onsubmit = async (ev) => {
     ev.preventDefault();
-    const res = await api("/ussd", {
-      method: "POST",
-      body: JSON.stringify({
-        instance: $("ussd-instance").value,
-        code: $("ussd-code").value,
-      }),
-    });
-    activeUssdRun = res.run_id;
-    $("ussd-reply-form").hidden = false;
-    pollUssdRun(activeUssdRun);
+    const code = $("ussd-code").value.trim();
+    if (!code) return;
+    try {
+      const res = await api("/ussd", {
+        method: "POST",
+        body: JSON.stringify({ instance: $("ussd-instance").value, code }),
+      });
+      activeUssdRun = res.run_id;
+      $("ussd-log").innerHTML = "";
+      ussdLogLine(`→ USSD <span class="you">${esc(code)}</span> via ${esc($("ussd-instance").value)}`, "you");
+      $("ussd-reply-form").hidden = false;
+      await pollUssdRun(activeUssdRun);
+    } catch (err) { toast(err.message); }
   };
   $("ussd-reply-form").onsubmit = async (ev) => {
     ev.preventDefault();
     if (!activeUssdRun) return;
-    await api(`/ussd/${activeUssdRun}/reply`, {
-      method: "POST",
-      body: JSON.stringify({ text: $("ussd-reply-text").value }),
-    });
-    pollUssdRun(activeUssdRun);
+    const text = $("ussd-reply-text").value;
+    $("ussd-reply-text").value = "";
+    try {
+      await api(`/ussd/${activeUssdRun}/reply`, { method: "POST", body: JSON.stringify({ text }) });
+      await pollUssdRun(activeUssdRun);
+    } catch (err) { toast(err.message); }
   };
-  $("ussd-release-btn").onclick = async () => {
+  $("ussd-release").onclick = async () => {
     if (!activeUssdRun) return;
-    await api(`/ussd/${activeUssdRun}/release`, { method: "POST", body: "{}" });
-    pollUssdRun(activeUssdRun);
+    try {
+      await api(`/ussd/${activeUssdRun}/release`, { method: "POST", body: "{}" });
+      await pollUssdRun(activeUssdRun);
+    } catch (err) { toast(err.message); }
   };
-  $("stk-form").onsubmit = async (ev) => {
-    ev.preventDefault();
+  $("stk-run").onclick = async () => {
     let script;
-    try { script = JSON.parse($("stk-script").value || "[]"); }
-    catch (_) { $("stk-result").textContent = "script is not valid JSON"; return; }
-    const res = await api("/stk/run", {
-      method: "POST",
-      body: JSON.stringify({ instance: $("stk-instance").value, script }),
-    });
-    pollStkRun(res.run_id);
+    try { script = parseStkScript(); } catch (err) { toast(`Script line is not valid JSON: ${err.message}`); return; }
+    try {
+      const res = await api("/stk/run", {
+        method: "POST",
+        body: JSON.stringify({ instance: $("stk-instance").value, script }),
+      });
+      $("stk-steps").hidden = false;
+      $("stk-steps").innerHTML = `<p class="muted">Run ${res.run_id} queued…</p>`;
+      await pollStkRun(res.run_id);
+    } catch (err) { toast(err.message); }
   };
 }
 
 (async function boot() {
   wireEvents();
   try {
-    await refreshInstances();
+    await loadAll();
     showApp();
-    await loadDashboard();
   } catch (_) {
     showLogin();
   }
