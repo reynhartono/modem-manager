@@ -25,7 +25,7 @@ The archive is the product; backups make the promise real.
 
 1. Stop the service. Keep the broken DB aside (do not delete evidence).
 2. Verify chosen snapshot: sha256 + `integrity_check` + message count.
-3. Place snapshot at the configured `db_path`.
+3. Place snapshot at `ARCHIVE_DB_PATH`.
 4. Start service. Poller does a full sync: modem copies reconcile by
    `content_hash`; archived rows the modem no longer has stay safe with
    `present_on_modem=0`.

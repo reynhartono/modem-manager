@@ -8,7 +8,6 @@ poll:
   full_sync_seconds: 300 # full inbox+outbox reconciliation cadence
 
 archive:
-  db_path: ./data/modem_sms_archive.db
   mark_read_after_archive: false   # default: leave modem copy unread state alone
   modem_cleanup_after_archive: false  # opt-in only; see docs/03-database.md
 
