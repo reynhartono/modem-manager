@@ -60,6 +60,24 @@ verified live (never claim hardware-verified behavior from fake tests).
   operator at deploy time); restore drill passes against a temp DB
 - Exit: 7 days unattended archiving on the live modem, restore test green
 
+### Phase 2 findings (live cycles + drill)
+
+- First live full cycle archived the whole modem inbox/sent boxes;
+  a handful of exact duplicates (same phone/date/content) collapsed by
+  the content-hash dedupe, as designed. A second cycle created zero
+  new rows (idempotent against the live modem).
+- Deduped captures stay small (one row per distinct page body +
+  signal/status/health/traffic exchanges).
+- Traffic: month counters live in `month_statistics`
+  (`CurrentMonthUpload/Download`); adapter prefers them, falls back
+  to `traffic-statistics` totals.
+- Snapshot + restore drill green live: `VACUUM INTO` snapshot,
+  sha256 manifest match, integrity ok, restored counts identical.
+- Outstanding exit item: the 7-day unattended soak (operator-paced;
+  poller loop + nightly snapshot job are the pieces it exercises).
+  Read-only UI v0 ships with the Phase 3 app (same static UI; the
+  dashboard/message pages are functional from that first deploy).
+
 ## Phase 3 — Programmable API + web UI
 
 - Token auth; `GET /modems`, `/messages` search, `/conversations`
