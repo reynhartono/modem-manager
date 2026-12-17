@@ -74,9 +74,10 @@ _BOX_TYPES = {
 }
 _COUNT_KEYS = {
     "inbox": ("localinbox", "siminbox", "inboxcount", "inbox"),
-    "sent": ("localsent", "simsent", "sentcount", "sent"),
+    "sent": ("localoutbox", "localsent", "simoutbox", "simsent", "sentcount", "sent"),
     "draft": ("localdraft", "simdraft", "draftcount", "draft"),
 }
+_NUMBER_RE = re.compile(r"\s*(-?\d+(?:\.\d+)?)")
 _MESSAGE_RE = re.compile(r"<Message>.*?</Message>", re.DOTALL)
 _TZ_SHORT_RE = re.compile(r"([+-]\d{2})$")
 
@@ -95,17 +96,14 @@ def _decode_body(value: Any) -> str | None:
 
 
 def _as_int(value: Any) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
+    # Firmware sends unit suffixes: "-82dBm", "-7dB" (live-verified Phase 1).
+    match = _NUMBER_RE.match(str(value)) if value is not None else None
+    return int(float(match.group(1))) if match else None
 
 
 def _as_float(value: Any) -> float | None:
-    try:
-        return float(str(value).strip())
-    except (TypeError, ValueError):
-        return None
+    match = _NUMBER_RE.match(str(value)) if value is not None else None
+    return float(match.group(1)) if match else None
 
 
 def _lower_dict(d: dict[str, Any]) -> dict[str, Any]:
@@ -290,13 +288,18 @@ class HuaweiAdapter(ModemAdapter):
         operator = _pick(sta, ("providername", "fullname", "operatorname", "plmnname"))
         plmn = _pick(sta, ("plmn", "currentplmn")) or _pick(sig, ("plmn",))
         band = _pick(sta, ("band", "currentband")) or _pick(sig, ("band",))
-        cell_id = _pick(sta, ("cellid", "cell_id", "cid")) or _pick(sig, ("cellid", "cid"))
+        cell_id = _pick(sta, ("cellid", "cell_id", "cid")) or _pick(
+            sig, ("cell_id", "cellid", "cid")
+        )
+        signal_bars = _as_int(_pick(sig, ("signalbar", "signalbars", "bars")))
+        if signal_bars is None:  # B310-class: bars live in monitoring/status
+            signal_bars = _as_int(_pick(sta, ("signalicon", "maxsignal")))
         return SignalInfo(
             rsrp_dbm=_as_int(_pick(sig, ("rsrp",))),
             rsrq_db=_as_float(_pick(sig, ("rsrq",))),
             sinr_db=_as_float(_pick(sig, ("sinr",))),
             rssi_dbm=_as_int(_pick(sig, ("rssi",))),
-            signal_bars=_as_int(_pick(sig, ("signalbar", "signalbars", "bars"))),
+            signal_bars=signal_bars,
             network_type=str(network_type) if network_type is not None else None,
             band=str(band) if band is not None else None,
             cell_id=str(cell_id) if cell_id is not None else None,
@@ -386,12 +389,17 @@ class HuaweiAdapter(ModemAdapter):
         result, caps = self._call(lambda: self._client.config_stk.config())
         return result, self._last_capture(caps, "stk/config.xml")
 
-    def stk_enter_main_menu(self) -> tuple[dict[str, Any], RawCapture | None]:
+    def stk_enter_main_menu(
+        self, page_size: int = 10
+    ) -> tuple[dict[str, Any], RawCapture | None]:
         """Enter the STK main menu once and return the proactive command.
 
-        Payload mirrors the modem's own stk.js initial main request
-        (CmdType 0 / CmdIndex 0 / Result 15). No selection or input is
-        ever sent back — the session is left to time out (Phase 1 spike).
+        Payload mirrors the modem's own stk.js initial main request —
+        dataInit sets MenuLevel=255 (meaning "no current menu") and
+        PageIndex=1 before the first enter call (live-verified Phase 1:
+        MenuLevel 0/PageIndex 0 is rejected with modem error 100010).
+        No selection or input is ever sent back — the session is left
+        to time out (Phase 1 spike).
         """
         payload = OrderedDict(
             [
@@ -400,9 +408,9 @@ class HuaweiAdapter(ModemAdapter):
                 ("Result", 15),
                 ("DataType", 0),
                 ("Data", 0),
-                ("MenuLevel", 0),
-                ("PageIndex", 0),
-                ("ReadCount", 10),
+                ("MenuLevel", 255),
+                ("PageIndex", 1),
+                ("ReadCount", page_size),
                 ("IsJumpPage", 0),
             ]
         )

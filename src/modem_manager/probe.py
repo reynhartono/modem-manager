@@ -214,13 +214,26 @@ def main(argv: list[str] | None = None) -> int:
                 if cap:
                     collected.append(cap)
                 enabled = any(
-                    "enabled" in key.lower()
+                    (
+                        "enabled" in key.lower()
+                        or key.lower().endswith(".enable")
+                        or key.lower().endswith("enable")
+                    )
                     and str(value).lower() in ("1", "true", "yes")
                     for key, value in flat.items()
                 )
                 out["stk_enabled_detected"] = enabled
                 if enabled and hasattr(adapter, "stk_enter_main_menu"):
-                    menu, menu_cap = adapter.stk_enter_main_menu()  # type: ignore[attr-defined]
+                    page_size = 10
+                    for key, value in flat.items():
+                        if key.lower().endswith("page_size"):
+                            try:
+                                page_size = int(str(value))
+                            except ValueError:
+                                pass
+                    menu, menu_cap = adapter.stk_enter_main_menu(  # type: ignore[attr-defined]
+                        page_size=page_size
+                    )
                     out["stk_main_menu"] = {
                         "cmd_type": menu.get("CmdType"),
                         "cmd_index": menu.get("CmdIndex"),

@@ -65,13 +65,14 @@ class StubDevice:
         return {"DeviceName": "B310s-22", "SoftwareVersion": "21.0.fake"}
 
     def signal(self):
-        return {"rsrp": "-92", "rsrq": "-12.5", "sinr": "7",
-                "rssi": "-65", "signalbar": "4"}
+        # Firmware-shaped values (live-verified Phase 1): units, cell_id.
+        return {"rsrp": "-82dBm", "rsrq": "-7dB", "sinr": "2dB",
+                "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
 
 
 class StubMonitoring:
     def status(self):
-        return {"CurrentNetworkType": "LTE", "PLMN": "51001"}
+        return {"CurrentNetworkType": "19", "SignalIcon": "5"}
 
 
 class StubSms:
@@ -84,7 +85,7 @@ class StubSms:
         self.sms_count_calls += 1
         if self.sms_count_exc is not None and self.sms_count_calls == 1:
             raise self.sms_count_exc
-        return {"LocalInbox": "2", "LocalSent": "1", "LocalDraft": "0"}
+        return {"LocalInbox": "2", "LocalOutbox": "1", "LocalDraft": "0"}
 
     def get_sms_list(self, page=1, box_type=None, read_count=20,
                      sort_type=None, ascending=False):
@@ -124,13 +125,13 @@ def test_health_mapping() -> None:
 def test_status_mapping() -> None:
     adapter, _client, _conn = make_adapter()
     status = adapter.get_status()
-    assert status.rsrp_dbm == -92
-    assert status.rsrq_db == -12.5
-    assert status.sinr_db == 7.0
-    assert status.rssi_dbm == -65
-    assert status.signal_bars == 4
-    assert status.network_type == "LTE"
-    assert status.plmn == "51001"
+    assert status.rsrp_dbm == -82
+    assert status.rsrq_db == -7.0
+    assert status.sinr_db == 2.0
+    assert status.rssi_dbm == -53
+    assert status.signal_bars == 5  # from monitoring/status SignalIcon
+    assert status.cell_id == "13580360"
+    assert status.network_type == "19"
 
 
 def test_count_mapping() -> None:
