@@ -18,7 +18,6 @@ docs in the same commit, before implementation relies on the new default.
 | D11 | Raw capture (verbatim) | Stored raw is the modem's own bytes, never a library format: every data-endpoint HTTP exchange is captured verbatim (request + response bodies) into `raw_captures`, deduped by body sha256, via a custom `requests.Session` response hook — no library fork. Entity rows link capture(s); messages also keep their byte-exact element slice. Library-parsed dicts are mapping input only and are never stored. Auth endpoints/headers excluded; captures are append-only and retained with the archive (sample pruning never prunes captures) |
 | D12 | SIM Toolkit | `supports_stk` capability, Huawei HiLink only in v1 (endpoints verified in B310-class firmware UI; live-verified in the Phase 1 spike, incl. the `stk_enabled` module flag). Scripted runs only (`POST /stk/run`), serialized per instance via the poller; runner auto-responds only to menu-select / input / display-ack — SetupCall/SendSs/SendSms/SendUssd/LaunchBrowser/PlayTone/unknown abort the run as `blocked_cmdtype` with transcript preserved. No free-form interactive pass-through, no background/unsolicited STK handling in v1 |
 | D13 | Client strategy: extend, don't recreate | Use [`huawei-lte-api`](https://github.com/Salamek/huawei-lte-api) as-is for transport/session/login; adapter-side extensions only (direct session calls for `ussd/release` + STK endpoints, custom `requests.Session` hook for verbatim capture, library-logger pinning). Small upstream PRs opportunistically (e.g. a `ussd/release` wrapper). Fork only if upstream stalls (>12 mo without a release) or a firmware variant breaks beyond adapter-side workarounds. Recreate a transport only if both fail — auth/token handling across firmware generations is exactly the solved, tested part not worth re-owning |
-
 | D14 | App as replacement modem UI | The app serves a LAN web UI (single-page, vanilla JS, no build step) replacing the modem's stock interface for communications: dashboard, archive messages (search/thread/send), USSD console, STK browser, instance status. UI is a pure API client — the browser never contacts a modem or sees modem credentials; all modem work queues through the owning poller. Auth: API token exchanged for an httpOnly cookie at browser login; API clients keep Bearer tokens. Router-admin functions (Wi-Fi/PIN/firmware/reboot) stay in the stock UI — explicit non-goal |
 
 ## Open questions (defaults apply until operator decides)
@@ -32,7 +31,6 @@ docs in the same commit, before implementation relies on the new default.
 | Q5 | Multipart SMS reassembly | Store parts separately in v1 (`is_part` rows); reassemble later only if a target brand needs it |
 | Q6 | Outbound new-SMS webhook (ntfy/HA-style push) | Off by default; implement in Phase 3 only if operator wants push |
 | Q7 | Which instance sends Alertmanager SMS when several exist | First enabled send-capable instance (D10) |
-| Q8 | Minimal human UI? | Non-goal. API + Grafana are the surfaces; revisit only on explicit request |
 
 ## Resolved during design research (evidence, not preference)
 
