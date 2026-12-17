@@ -28,6 +28,28 @@ verified live (never claim hardware-verified behavior from fake tests).
   items, back out — no selection/input) and verify CmdType handling against
   `docs/02` § SIM Toolkit before setting `supports_stk`.
 
+### Phase 1 spike findings (live, read-only probe)
+
+- Unit is B310-class as expected; library login (RSA + rotating tokens)
+  works, and a deliberate logout → next-call relogin succeeded.
+- `device/signal` values carry units (e.g. dBm/dB suffixes) — the adapter
+  extracts the numeric prefix. `cell_id` is present; bars come from
+  `monitoring/status` (`SignalIcon`), not the signal payload.
+  PLMN/operator/band are not exposed by this firmware (stay null).
+- `CurrentNetworkType` is a numeric code (observed on LTE) — stored raw
+  for now; code→name mapping deferred.
+- `sms-count` sent counter is `LocalOutbox` (not `LocalSent`).
+- Message `Date` is naive device-local `YYYY-MM-DD HH:MM:SS` — raw stamp
+  preserved verbatim, `modem_date_epoch` stays null (no tz guessing).
+- Verbatim capture hook verified live: `raw_captures` bodies byte-match
+  what the library parses, and per-message `<Message>` slices aligned
+  1:1 with parsed rows (full first page + sent box).
+- STK is enabled on the unit (`config.enable=1`, `page_size=9`); fetching
+  the main menu only (stk.js init payload: `MenuLevel=255, PageIndex=1`)
+  returned a SetupMenu command. No selection/input was sent.
+- Probe output contained no credentials, phone numbers, or message
+  content — metadata and hashes only.
+
 ## Phase 2 — Archive poller + backup
 
 - Poller loop, command queue skeleton, SQLite store + migrations
