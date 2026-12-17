@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Callable, TypeVar
 from urllib.parse import urlparse
 
@@ -44,6 +44,7 @@ from .base import (  # noqa: E402
     RawCapture,
     SessionExpiredError,
     SignalInfo,
+    TrafficStat,
     _check_box,
 )
 
@@ -307,6 +308,21 @@ class HuaweiAdapter(ModemAdapter):
             operator=str(operator) if operator is not None else None,
             raw_capture=self._last_capture(caps, "device/signal"),
             status_capture=self._last_capture(status_caps, "monitoring/status"),
+        )
+
+    def get_traffic(self) -> TrafficStat:
+        data, caps = self._call(
+            lambda: self._client.monitoring.traffic_statistics()
+        )
+        lowered = _lower_dict(data)
+        return TrafficStat(
+            period_start=datetime.now(timezone.utc).strftime("%Y-%m-01"),
+            up_bytes=_as_int(_pick(lowered, ("totalup", "upbytes", "upload", "up"))),
+            down_bytes=_as_int(
+                _pick(lowered, ("totaldown", "downbytes", "download", "down"))
+            ),
+            total_bytes=_as_int(_pick(lowered, ("totalbytes", "total"))),
+            raw_capture=self._last_capture(caps, "traffic-statistics"),
         )
 
     def get_sms_count(self, box: str) -> int:

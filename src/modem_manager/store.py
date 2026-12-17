@@ -610,7 +610,7 @@ class Store:
                 (
                     instance_id, ts, ts if full_sync else None,
                     json.dumps(counts) if counts is not None else None,
-                    errors, error_class,
+                    errors, error_class, 1 if full_sync else 0,
                 ),
             )
             self._conn.commit()

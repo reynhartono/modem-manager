@@ -11,6 +11,7 @@ from modem_manager.adapters.base import (
     Message,
     ModemAdapter,
     SignalInfo,
+    TrafficStat,
     _check_box,
 )
 
@@ -79,6 +80,11 @@ class FakeAdapter(ModemAdapter):
 
     def get_sms_count(self, box: str) -> int:
         return len(self._boxes[_check_box(box)])
+
+    def get_traffic(self) -> TrafficStat:
+        return TrafficStat(
+            period_start="2026-12-01", up_bytes=100, down_bytes=200, total_bytes=300
+        )
 
     def get_messages(
         self, box: str, page: int = 1, page_size: int = 20

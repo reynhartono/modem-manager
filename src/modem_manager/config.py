@@ -85,3 +85,17 @@ def load_config(
 
 def first_enabled(instances: list[InstanceConfig]) -> InstanceConfig | None:
     return next((inst for inst in instances if inst.enabled), None)
+
+
+def parse_poll_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """Extract the `poll:` section unknowns-tolerantly (defaults in poller)."""
+    poll = data.get("poll") or {}
+    keys = ("sms_seconds", "status_seconds", "full_sync_seconds", "page_size", "signal_retention_days")
+    return {k: poll[k] for k in keys if k in poll}
+
+
+def parse_api_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """Extract the `api:` section unknowns-tolerantly."""
+    api = data.get("api") or {}
+    keys = ("host", "port", "token_env", "send_rate_spacing_seconds")
+    return {k: api[k] for k in keys if k in api}
