@@ -26,13 +26,13 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
   — search the **archive** (not the modem). `q` substring-matches content.
   Response: `{total, messages: [...]}` with canonical fields (`id`,
   `instance_id`, `box`, `phone`, `content`, `modem_date`, `read`,
-  `present_on_modem`, `first_seen_at`, `pull_id`). Ordered by pull batch
-  (latest pull first), then modem date.
+  `present_on_modem`, `first_seen_at`, `batch_id`). Ordered by message batch
+  (latest batch first), then modem date.
 - `GET /messages/{id}` — one archived message. `?raw=true` additionally
   returns the verbatim capture body and this message's element slice
   (excluded from list responses by default — size).
 - `GET /conversations?instance=&phone=&q=&limit=&offset=` — archive grouped by
-  (instance, peer number), latest pull first then modem date:
+  (instance, peer number), latest batch first then modem date:
   `{instance_id, phone, count, unread, last_at, last_preview}` (preview truncated server-side).
 
 ### Send / modem actions (queued to the owning poller)

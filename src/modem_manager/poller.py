@@ -59,7 +59,7 @@ class ModemPoller:
         self._last_send_at = 0.0
         self.error_counts: dict[str, int] = {}
         self.number: str | None = None  # optional SIM MSISDN for display (config number_env)
-        self._pull_id: int | None = None  # pull batch of the current cycle (lazy)
+        self._batch_id: int | None = None  # message batch of the current cycle (lazy)
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
@@ -106,14 +106,14 @@ class ModemPoller:
             return
         self.store.upsert_traffic(self.instance_id, traffic)
 
-    def _ensure_pull(self, source: str) -> int:
-        """One pull batch per poller cycle, spanning all boxes (docs/03)."""
-        if self._pull_id is None:
-            self._pull_id = self.store.start_pull(self.instance_id, source)
-        return self._pull_id
+    def _ensure_batch(self, source: str) -> int:
+        """One message batch per poller cycle, spanning all boxes (docs/03)."""
+        if self._batch_id is None:
+            self._batch_id = self.store.start_batch(self.instance_id, source)
+        return self._batch_id
 
     def sync_box_once(
-        self, box: str, full: bool = False, pull_id: int | None = None
+        self, box: str, full: bool = False, batch_id: int | None = None
     ) -> dict[str, int]:
         stats = {"pages": 0, "seen": 0, "created": 0}
         fetched = []
@@ -129,7 +129,7 @@ class ModemPoller:
             if len(messages) < self.settings.page_size:
                 break
             page += 1
-        # Register a pull only when this sync found a message the archive has
+        # Register a batch only when this sync found a message the archive has
         # never seen; otherwise create no batch row and leave stamps alone.
         has_new = any(
             not self.store.message_exists(
@@ -140,15 +140,15 @@ class ModemPoller:
             )
             for m in fetched
         )
-        if pull_id is None:
-            if self._pull_id is not None:
-                pull_id = self._pull_id
+        if batch_id is None:
+            if self._batch_id is not None:
+                batch_id = self._batch_id
             elif has_new:
-                pull_id = self._ensure_pull("full-sync" if full else "count-sync")
+                batch_id = self._ensure_batch("full-sync" if full else "count-sync")
         seen_hashes: set[str] = set()
         for msg in fetched:
             _msg_id, created = self.store.upsert_message(
-                self.instance_id, msg, pull_id=pull_id
+                self.instance_id, msg, batch_id=batch_id
             )
             stats["seen"] += 1
             stats["created"] += 1 if created else 0
@@ -443,7 +443,7 @@ class ModemPoller:
     def cycle_once(self, force_full: bool = False) -> dict[str, Any]:
         summary: dict[str, Any] = {}
         errors: list[str] = []
-        self._pull_id = None
+        self._batch_id = None
         now_mono = time.monotonic()
         now_epoch = int(time.time())
         try:

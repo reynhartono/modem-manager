@@ -16,19 +16,19 @@ def poller(tmp_path):
     return ModemPoller(store, fake, PollSettings(page_size=2)), store, fake
 
 
-def test_no_pull_registered_without_new_messages(poller) -> None:
+def test_no_batch_registered_without_new_messages(poller) -> None:
     poller, store, _fake = poller
     poller.cycle_once(force_full=True)
 
-    def pull_count() -> int:
+    def batch_count() -> int:
         with store._lock:
             return int(store._conn.execute(
-                "SELECT COUNT(*) FROM pull_batches"
+                "SELECT COUNT(*) FROM message_batches"
             ).fetchone()[0])
 
-    assert pull_count() == 1
+    assert batch_count() == 1
     poller.cycle_once(force_full=True)  # nothing new on the modem
-    assert pull_count() == 1
+    assert batch_count() == 1
 
 
 def test_full_sync_not_due_again_immediately(poller) -> None:

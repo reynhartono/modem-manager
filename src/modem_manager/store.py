@@ -55,14 +55,14 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_captures_instance_time
         ON raw_captures(instance_id, captured_at);
 
-    CREATE TABLE IF NOT EXISTS pull_batches (
+    CREATE TABLE IF NOT EXISTS message_batches (
         id INTEGER PRIMARY KEY,
         instance_id TEXT NOT NULL,
         started_at INTEGER NOT NULL,
         source TEXT NOT NULL DEFAULT 'sync'
     );
-    CREATE INDEX IF NOT EXISTS idx_pulls_instance_time
-        ON pull_batches(instance_id, started_at);
+    CREATE INDEX IF NOT EXISTS idx_batches_instance_time
+        ON message_batches(instance_id, started_at);
 
     CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY,
@@ -84,7 +84,7 @@ MIGRATIONS: list[str] = [
         present_on_modem INTEGER NOT NULL DEFAULT 1,
         first_seen_at INTEGER NOT NULL,
         last_seen_at INTEGER NOT NULL,
-        pull_id INTEGER REFERENCES pull_batches(id),
+        batch_id INTEGER REFERENCES message_batches(id),
         UNIQUE(instance_id, content_hash)
     );
     CREATE INDEX IF NOT EXISTS idx_messages_phone
@@ -243,22 +243,43 @@ class Store:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
+            # Rename pull-era schema before migrations create message_batches:
+            # renaming the referenced table/column carries rows + FKs over.
+            existing_tables = {
+                r[0] for r in self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            for old_name in ("pull_batches", "sync_batches"):
+                if old_name in existing_tables and "message_batches" not in existing_tables:
+                    self._conn.execute(
+                        f"ALTER TABLE {old_name} RENAME TO message_batches"
+                    )
+                    break
+            existing_cols = {
+                r[1] for r in self._conn.execute("PRAGMA table_info(messages)")
+            }
+            if "pull_id" in existing_cols and "batch_id" not in existing_cols:
+                self._conn.execute(
+                    "ALTER TABLE messages RENAME COLUMN pull_id TO batch_id"
+                )
+            self._conn.commit()
             for migration in MIGRATIONS:
                 self._conn.executescript(migration)
             self._conn.commit()
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(messages)")}
-            if "pull_id" not in cols:  # pre-pull_batches databases
+            if "batch_id" not in cols:  # pre-batch databases
                 self._conn.execute(
-                    "ALTER TABLE messages ADD COLUMN pull_id INTEGER "
-                    "REFERENCES pull_batches(id)"
+                    "ALTER TABLE messages ADD COLUMN batch_id INTEGER "
+                    "REFERENCES message_batches(id)"
                 )
-                self._conn.commit()
+            self._conn.execute("DROP INDEX IF EXISTS idx_messages_pull")
             self._conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_messages_pull "
-                "ON messages(instance_id, pull_id)"
+                "CREATE INDEX IF NOT EXISTS idx_messages_batch "
+                "ON messages(instance_id, batch_id)"
             )
             self._conn.commit()
-            self._backfill_legacy_pulls()
+            self._backfill_legacy_batches()
 
     def close(self) -> None:
         with self._lock:
@@ -311,39 +332,39 @@ class Store:
         return int(row["n"])
 
     # -- messages -------------------------------------------------------------
-    def start_pull(
+    def start_batch(
         self, instance_id: str, source: str = "sync", ts: int | None = None
     ) -> int:
-        """Open a pull batch; returns its id (monotonic per store).
+        """Open a message batch; returns its id (monotonic per store).
 
-        One pull spans a whole poller cycle's message sync (all boxes), so
-        pull order never interleaves inbox/sent by box-fetch sequence.
+        One batch spans a whole poller cycle's message sync (all boxes), so
+        batch order never interleaves inbox/sent by box-fetch sequence.
         """
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO pull_batches (instance_id, started_at, source) "
+                "INSERT INTO message_batches (instance_id, started_at, source) "
                 "VALUES (?, ?, ?)",
                 (instance_id, ts or _now(), source),
             )
             self._conn.commit()
             return int(cur.lastrowid)
 
-    def _backfill_legacy_pulls(self) -> None:
-        """Stamp pre-pull rows with one legacy-backfill pull per instance."""
+    def _backfill_legacy_batches(self) -> None:
+        """Stamp pre-batch rows with one legacy-backfill batch per instance."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT instance_id, MIN(first_seen_at) AS first_ts "
-                "FROM messages WHERE pull_id IS NULL GROUP BY instance_id"
+                "FROM messages WHERE batch_id IS NULL GROUP BY instance_id"
             ).fetchall()
             for row in rows:
                 cur = self._conn.execute(
-                    "INSERT INTO pull_batches (instance_id, started_at, source) "
+                    "INSERT INTO message_batches (instance_id, started_at, source) "
                     "VALUES (?, ?, 'legacy-backfill')",
                     (row["instance_id"], int(row["first_ts"] or _now())),
                 )
                 self._conn.execute(
-                    "UPDATE messages SET pull_id=? "
-                    "WHERE instance_id=? AND pull_id IS NULL",
+                    "UPDATE messages SET batch_id=? "
+                    "WHERE instance_id=? AND batch_id IS NULL",
                     (int(cur.lastrowid), row["instance_id"]),
                 )
             if rows:
@@ -358,7 +379,7 @@ class Store:
 
     def upsert_message(
         self, instance_id: str, msg: Message, ts: int | None = None,
-        pull_id: int | None = None,
+        batch_id: int | None = None,
     ) -> tuple[int, bool]:
         """Returns (archive id, created). Created drives received counters."""
         ts = ts or _now()
@@ -381,13 +402,13 @@ class Store:
                     (instance_id, modem_index, box, phone, content, content_hash,
                      raw_capture_id, raw_element, modem_date_raw, modem_date_epoch,
                      read, is_part, concat_ref, part_index, part_count,
-                     pull_id, present_on_modem, first_seen_at, last_seen_at)
+                     batch_id, present_on_modem, first_seen_at, last_seen_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(instance_id, content_hash) DO UPDATE SET
                     modem_index=excluded.modem_index,
                     read=excluded.read,
                     last_seen_at=excluded.last_seen_at,
-                    pull_id=COALESCE(excluded.pull_id, messages.pull_id),
+                    batch_id=COALESCE(excluded.batch_id, messages.batch_id),
                     present_on_modem=1,
                     raw_capture_id=COALESCE(excluded.raw_capture_id, messages.raw_capture_id),
                     raw_element=COALESCE(excluded.raw_element, messages.raw_element)
@@ -397,7 +418,7 @@ class Store:
                     chash, capture_id, msg.raw_element, msg.modem_date_raw,
                     msg.modem_date_epoch, 1 if msg.read else 0,
                     1 if msg.is_part else 0, msg.concat_ref, msg.part_index,
-                    msg.part_count, pull_id, ts, ts,
+                    msg.part_count, batch_id, ts, ts,
                 ),
             )
             self._conn.commit()
@@ -479,7 +500,7 @@ class Store:
             )
             rows = self._conn.execute(
                 f"SELECT * FROM messages {where} "
-                f"ORDER BY pull_id DESC, {_MODEM_DATE_KEY} DESC, first_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+                f"ORDER BY batch_id DESC, {_MODEM_DATE_KEY} DESC, first_seen_at DESC, id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
         return total, [dict(r) for r in rows]
@@ -524,13 +545,13 @@ class Store:
                 f"""
                 SELECT instance_id, phone, COUNT(*) AS count,
                        MAX(first_seen_at) AS last_at,
-                       MAX(pull_id) AS last_pull,
+                       MAX(batch_id) AS last_batch,
                        MAX({_MODEM_DATE_KEY}) AS last_modem_at,
                        SUM(CASE WHEN read=0 AND present_on_modem=1
                                 THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
                 GROUP BY instance_id, phone
-                ORDER BY last_pull DESC, last_modem_at DESC, last_at DESC, phone ASC LIMIT ? OFFSET ?
+                ORDER BY last_batch DESC, last_modem_at DESC, last_at DESC, phone ASC LIMIT ? OFFSET ?
                 """,
                 [*params, limit, offset],
             ).fetchall()
@@ -539,7 +560,7 @@ class Store:
                 preview_row = self._conn.execute(
                     "SELECT content FROM messages "
                     "WHERE instance_id=? AND phone=? "
-                    f"ORDER BY pull_id DESC, {_MODEM_DATE_KEY} DESC, first_seen_at DESC, id DESC LIMIT 1",
+                    f"ORDER BY batch_id DESC, {_MODEM_DATE_KEY} DESC, first_seen_at DESC, id DESC LIMIT 1",
                     (row["instance_id"], row["phone"]),
                 ).fetchone()
                 preview = preview_row["content"][:80] if preview_row else ""

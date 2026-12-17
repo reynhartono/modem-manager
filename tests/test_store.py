@@ -97,30 +97,30 @@ def test_list_order_second_sort_is_modem_date(tmp_path) -> None:
     store.close()
 
 
-def test_pull_batches_ordering_and_legacy_backfill(tmp_path) -> None:
+def test_message_batches_ordering_and_legacy_backfill(tmp_path) -> None:
     path = tmp_path / "t.db"
     store = Store(path)
-    p1 = store.start_pull("modem-1", "count-sync")
-    store.upsert_message("modem-1", make_message(content="p1 oldest", modem_date_raw="2026-07-19 09:00:00", modem_index="1"), pull_id=p1)
-    store.upsert_message("modem-1", make_message(content="p1 newest", modem_date_raw="2026-07-19 15:00:00", modem_index="2"), pull_id=p1)
-    p2 = store.start_pull("modem-1", "full-sync")
+    p1 = store.start_batch("modem-1", "count-sync")
+    store.upsert_message("modem-1", make_message(content="p1 oldest", modem_date_raw="2026-07-19 09:00:00", modem_index="1"), batch_id=p1)
+    store.upsert_message("modem-1", make_message(content="p1 newest", modem_date_raw="2026-07-19 15:00:00", modem_index="2"), batch_id=p1)
+    p2 = store.start_batch("modem-1", "full-sync")
     assert p2 > p1
-    store.upsert_message("modem-1", make_message(content="p2 older date", modem_date_raw="2026-07-19 08:00:00", modem_index="3"), pull_id=p2)
+    store.upsert_message("modem-1", make_message(content="p2 older date", modem_date_raw="2026-07-19 08:00:00", modem_index="3"), batch_id=p2)
     _total, rows = store.list_messages(instance="modem-1")
     # Pull is primary: the p2 row wins despite its older modem date.
     assert [r["content"] for r in rows] == ["p2 older date", "p1 newest", "p1 oldest"]
-    assert rows[0]["pull_id"] == p2
+    assert rows[0]["batch_id"] == p2
     convs = store.conversations(instance="modem-1")
     assert convs[0]["last_preview"] == "p2 older date"
-    # A row archived without a pull backfills on reopen.
+    # A row archived without a batch backfills on reopen.
     store.upsert_message("modem-1", make_message(content="legacy row", modem_date_raw="2026-07-19 07:00:00", modem_index="4"))
     store.close()
     store2 = Store(path)
     legacy = store2.list_messages(instance="modem-1", q="legacy row")[1][0]
-    assert legacy["pull_id"] is not None
+    assert legacy["batch_id"] is not None
     with store2._lock:
         src = store2._conn.execute(
-            "SELECT source FROM pull_batches WHERE id=?", (legacy["pull_id"],)
+            "SELECT source FROM message_batches WHERE id=?", (legacy["batch_id"],)
         ).fetchone()[0]
     assert src == "legacy-backfill"
     store2.close()
