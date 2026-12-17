@@ -1,0 +1,140 @@
+"""Store tests (docs/03): dedupe, upsert, retention, commands, snapshot."""
+
+from __future__ import annotations
+
+import sqlite3
+
+from modem_manager.adapters.base import (
+    Message,
+    RawCapture,
+    SignalInfo,
+    TrafficStat,
+)
+from modem_manager.store import Store
+
+CAP = RawCapture(
+    endpoint="sms/sms-list",
+    method="POST",
+    request_body="<request><PageIndex>1</PageIndex></request>",
+    response_body="<response><Messages><Message><Index>1</Index></Message></Messages></response>",
+    http_status=200,
+)
+
+
+def make_message(**overrides) -> Message:
+    kwargs = dict(
+        modem_index="40001",
+        box="inbox",
+        phone="+15550001001",
+        content="hello archive",
+        modem_date_raw="2026-07-19 01:32:37",
+        modem_date_epoch=None,
+        read=False,
+        raw_capture=CAP,
+        raw_element="<Message><Index>40001</Index></Message>",
+    )
+    kwargs.update(overrides)
+    return Message(**kwargs)
+
+
+def test_capture_dedupe(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    first = store.store_capture("modem-1", CAP)
+    second = store.store_capture("modem-1", CAP)
+    assert first == second
+    assert store.capture_count("modem-1") == 1
+    store.close()
+
+
+def test_message_upsert_idempotent_and_created_flag(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    msg_id, created = store.upsert_message("modem-1", make_message())
+    assert created is True
+    same_id, created_again = store.upsert_message(
+        "modem-1", make_message(read=True, modem_index="40009")
+    )
+    assert same_id == msg_id
+    assert created_again is False
+    row = store.get_message(msg_id)
+    assert row["read"] == 1
+    assert row["modem_index"] == "40009"  # index refreshed on conflict
+    assert store.archived_counts("modem-1") == {"inbox": 1}
+    store.close()
+
+
+def test_mark_absent_full_sync(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    store.upsert_message("modem-1", make_message())
+    kept, _ = store.upsert_message(
+        "modem-1",
+        make_message(modem_index="40002", content="second", modem_date_raw="2026-07-19 02:00:00"),
+    )
+    from modem_manager.store import content_hash
+
+    kept_hash = content_hash(
+        "modem-1", "inbox", "+15550001001", "2026-07-19 02:00:00", "second"
+    )
+    flipped = store.mark_absent("modem-1", "inbox", {kept_hash})
+    assert flipped == 1
+    assert store.get_message(kept)["present_on_modem"] == 1
+    store.close()
+
+
+def test_signal_sample_prune_keeps_captures(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    signal = SignalInfo(rsrp_dbm=-82, raw_capture=CAP)
+    store.add_signal_sample("modem-1", signal, ts=1_000_000)
+    assert store.capture_count("modem-1") == 1
+    store.add_signal_sample("modem-1", signal, ts=1_000_000 + 40 * 86400)
+    history = store.signal_history("modem-1", since=0)
+    assert len(history) == 1  # old sample pruned
+    assert store.capture_count("modem-1") == 1  # captures never pruned with samples
+    store.close()
+
+
+def test_traffic_upsert_latest(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    store.upsert_traffic(
+        "modem-1",
+        TrafficStat(period_start="2026-12-01", up_bytes=10, down_bytes=20, total_bytes=30),
+    )
+    store.upsert_traffic(
+        "modem-1",
+        TrafficStat(period_start="2026-12-01", up_bytes=11, down_bytes=25, total_bytes=36),
+    )
+    latest = store.latest_traffic("modem-1")
+    assert latest["up_bytes"] == 11
+    assert latest["total_bytes"] == 36
+    store.close()
+
+
+def test_command_idempotency(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    first, created = store.enqueue_command(
+        "modem-1", "sms_send", {"to": "+15550001001", "message": "hi"},
+        idempotency_key="deploy-1",
+    )
+    again, created_again = store.enqueue_command(
+        "modem-1", "sms_send", {"to": "+15550001001", "message": "hi"},
+        idempotency_key="deploy-1",
+    )
+    assert first == again
+    assert created is True and created_again is False
+    store.update_command(first, "success", result={"ok": True})
+    assert store.get_command(first)["status"] == "success"
+    store.close()
+
+
+def test_backup_snapshot_integrity(tmp_path) -> None:
+    store = Store(tmp_path / "live.db")
+    store.upsert_message("modem-1", make_message())
+    target = tmp_path / "snap.db"
+    store.backup_to(target)
+    conn = sqlite3.connect(str(target))
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM raw_captures").fetchone()[0] == 1
+    finally:
+        conn.close()
+    store.close()

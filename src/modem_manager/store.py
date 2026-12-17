@@ -1,0 +1,914 @@
+"""SQLite archive store (docs/03-database.md).
+
+Single-writer design: one connection guarded by a lock; the owning
+poller writes, the API reads through the same Store object. WAL mode,
+forward-only schema list (v1 = full Phase 2/3 schema).
+
+Retention defaults: messages/USSD/STK/captures kept forever; signal
+samples pruned by age (default 30 days, captures untouched).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .adapters.base import Message, RawCapture, SignalInfo, TrafficStat
+
+MIGRATIONS: list[str] = [
+    """
+    CREATE TABLE IF NOT EXISTS raw_captures (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        method TEXT NOT NULL,
+        request_body TEXT,
+        response_body TEXT NOT NULL,
+        http_status INTEGER NOT NULL,
+        body_sha256 TEXT NOT NULL,
+        captured_at INTEGER NOT NULL,
+        UNIQUE(instance_id, body_sha256)
+    );
+    CREATE INDEX IF NOT EXISTS idx_captures_instance_time
+        ON raw_captures(instance_id, captured_at);
+
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        modem_index TEXT NOT NULL,
+        box TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        raw_capture_id INTEGER REFERENCES raw_captures(id),
+        raw_element TEXT,
+        modem_date_raw TEXT NOT NULL,
+        modem_date_epoch INTEGER,
+        read INTEGER NOT NULL DEFAULT 0,
+        is_part INTEGER NOT NULL DEFAULT 0,
+        concat_ref TEXT,
+        part_index INTEGER,
+        part_count INTEGER,
+        present_on_modem INTEGER NOT NULL DEFAULT 1,
+        first_seen_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL,
+        UNIQUE(instance_id, content_hash)
+    );
+    CREATE INDEX IF NOT EXISTS idx_messages_phone
+        ON messages(instance_id, phone, first_seen_at);
+    CREATE INDEX IF NOT EXISTS idx_messages_present
+        ON messages(instance_id, present_on_modem);
+    CREATE INDEX IF NOT EXISTS idx_messages_first_seen
+        ON messages(first_seen_at);
+
+    CREATE TABLE IF NOT EXISTS ussd_runs (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        code TEXT NOT NULL,
+        status TEXT NOT NULL,
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        final_text TEXT,
+        source TEXT NOT NULL DEFAULT 'api',
+        error_detail TEXT,
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        capture_ids TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX IF NOT EXISTS idx_ussd_instance
+        ON ussd_runs(instance_id, started_at);
+
+    CREATE TABLE IF NOT EXISTS stk_runs (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        script_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'api',
+        error_detail TEXT,
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS stk_steps (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES stk_runs(id),
+        seq INTEGER NOT NULL,
+        cmd_type INTEGER,
+        cmd_type_name TEXT,
+        cmd_index INTEGER,
+        text TEXT,
+        items_json TEXT,
+        response_sent_json TEXT,
+        raw_capture_id INTEGER REFERENCES raw_captures(id),
+        ts INTEGER NOT NULL,
+        UNIQUE(run_id, seq)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stk_steps_run ON stk_steps(run_id, seq);
+
+    CREATE TABLE IF NOT EXISTS signal_samples (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        ts INTEGER NOT NULL,
+        rsrp_dbm INTEGER,
+        rsrq_db REAL,
+        sinr_db REAL,
+        rssi_dbm INTEGER,
+        signal_bars INTEGER,
+        network_type TEXT,
+        band TEXT,
+        cell_id TEXT,
+        plmn TEXT,
+        operator TEXT,
+        raw_capture_id INTEGER REFERENCES raw_captures(id),
+        status_capture_id INTEGER REFERENCES raw_captures(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_signal_instance_ts
+        ON signal_samples(instance_id, ts);
+
+    CREATE TABLE IF NOT EXISTS traffic_stats (
+        instance_id TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        up_bytes INTEGER,
+        down_bytes INTEGER,
+        total_bytes INTEGER,
+        captured_at INTEGER NOT NULL,
+        raw_capture_id INTEGER REFERENCES raw_captures(id),
+        PRIMARY KEY(instance_id, period_start)
+    );
+
+    CREATE TABLE IF NOT EXISTS device_info (
+        instance_id TEXT PRIMARY KEY,
+        model TEXT,
+        firmware TEXT,
+        updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_events (
+        id INTEGER PRIMARY KEY,
+        ts INTEGER NOT NULL,
+        instance_id TEXT,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT,
+        result TEXT NOT NULL,
+        detail TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_state (
+        instance_id TEXT PRIMARY KEY,
+        last_poll_at INTEGER,
+        last_full_sync_at INTEGER,
+        last_count_json TEXT,
+        consecutive_errors INTEGER NOT NULL DEFAULT 0,
+        last_error_class TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS commands (
+        id INTEGER PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'queued',
+        result_json TEXT,
+        error_detail TEXT,
+        idempotency_key TEXT,
+        run_id INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(instance_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_commands_queue
+        ON commands(instance_id, status, created_at);
+    """
+]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def capture_sha(endpoint: str, request_body: str | None, response_body: str) -> str:
+    material = f"{endpoint}|{request_body or ''}|{response_body}"
+    return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()
+
+
+def content_hash(
+    instance_id: str, box: str, phone: str, modem_date_raw: str, content: str
+) -> str:
+    material = f"{instance_id}|{box}|{phone}|{modem_date_raw}|{content}"
+    return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(
+            str(self.path), check_same_thread=False
+        )
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            for migration in MIGRATIONS:
+                self._conn.executescript(migration)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # -- captures -----------------------------------------------------------
+    def store_capture(
+        self, instance_id: str, cap: RawCapture, ts: int | None = None
+    ) -> int:
+        """Insert (deduped by body sha) and return capture id."""
+        sha = capture_sha(cap.endpoint, cap.request_body, cap.response_body)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO raw_captures
+                    (instance_id, endpoint, method, request_body,
+                     response_body, http_status, body_sha256, captured_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    instance_id, cap.endpoint, cap.method, cap.request_body,
+                    cap.response_body, cap.http_status, sha, ts or _now(),
+                ),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT id FROM raw_captures WHERE instance_id=? AND body_sha256=?",
+                (instance_id, sha),
+            ).fetchone()
+            return int(row["id"])
+
+    def get_capture(self, capture_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM raw_captures WHERE id=?", (capture_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def capture_count(self, instance_id: str | None = None) -> int:
+        with self._lock:
+            if instance_id:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS n FROM raw_captures WHERE instance_id=?",
+                    (instance_id,),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS n FROM raw_captures"
+                ).fetchone()
+        return int(row["n"])
+
+    # -- messages -------------------------------------------------------------
+    def upsert_message(
+        self, instance_id: str, msg: Message, ts: int | None = None
+    ) -> tuple[int, bool]:
+        """Returns (archive id, created). Created drives received counters."""
+        ts = ts or _now()
+        chash = content_hash(
+            instance_id, msg.box, msg.phone, msg.modem_date_raw, msg.content
+        )
+        capture_id = (
+            self.store_capture(instance_id, msg.raw_capture, ts)
+            if msg.raw_capture is not None
+            else None
+        )
+        with self._lock:
+            exists = self._conn.execute(
+                "SELECT id FROM messages WHERE instance_id=? AND content_hash=?",
+                (instance_id, chash),
+            ).fetchone()
+            self._conn.execute(
+                """
+                INSERT INTO messages
+                    (instance_id, modem_index, box, phone, content, content_hash,
+                     raw_capture_id, raw_element, modem_date_raw, modem_date_epoch,
+                     read, is_part, concat_ref, part_index, part_count,
+                     present_on_modem, first_seen_at, last_seen_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ON CONFLICT(instance_id, content_hash) DO UPDATE SET
+                    modem_index=excluded.modem_index,
+                    read=excluded.read,
+                    last_seen_at=excluded.last_seen_at,
+                    present_on_modem=1,
+                    raw_capture_id=COALESCE(excluded.raw_capture_id, messages.raw_capture_id),
+                    raw_element=COALESCE(excluded.raw_element, messages.raw_element)
+                """,
+                (
+                    instance_id, msg.modem_index, msg.box, msg.phone, msg.content,
+                    chash, capture_id, msg.raw_element, msg.modem_date_raw,
+                    msg.modem_date_epoch, 1 if msg.read else 0,
+                    1 if msg.is_part else 0, msg.concat_ref, msg.part_index,
+                    msg.part_count, ts, ts,
+                ),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT id FROM messages WHERE instance_id=? AND content_hash=?",
+                (instance_id, chash),
+            ).fetchone()
+            return int(row["id"]), exists is None
+
+    def mark_absent(
+        self, instance_id: str, box: str, seen_hashes: set[str]
+    ) -> int:
+        """Full-sync reconciliation: rows not seen flip present_on_modem=0."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, content_hash FROM messages "
+                "WHERE instance_id=? AND box=? AND present_on_modem=1",
+                (instance_id, box),
+            ).fetchall()
+            absent = [r["id"] for r in rows if r["content_hash"] not in seen_hashes]
+            for row_id in absent:
+                self._conn.execute(
+                    "UPDATE messages SET present_on_modem=0 WHERE id=?", (row_id,)
+                )
+            self._conn.commit()
+            return len(absent)
+
+    def message_hashes(self, instance_id: str, box: str) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT content_hash FROM messages WHERE instance_id=? AND box=?",
+                (instance_id, box),
+            ).fetchall()
+        return {r["content_hash"] for r in rows}
+
+    def get_message(self, message_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM messages WHERE id=?", (message_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_messages(
+        self,
+        instance: str | None = None,
+        phone: str | None = None,
+        box: str | None = None,
+        q: str | None = None,
+        since: int | None = None,
+        until: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        clauses, params = [], []
+        if instance:
+            clauses.append("instance_id=?")
+            params.append(instance)
+        if phone:
+            clauses.append("phone=?")
+            params.append(phone)
+        if box:
+            clauses.append("box=?")
+            params.append(box)
+        if q:
+            clauses.append("content LIKE ?")
+            params.append(f"%{q}%")
+        if since is not None:
+            clauses.append("COALESCE(modem_date_epoch, first_seen_at) >= ?")
+            params.append(since)
+        if until is not None:
+            clauses.append("COALESCE(modem_date_epoch, first_seen_at) <= ?")
+            params.append(until)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock:
+            total = int(
+                self._conn.execute(
+                    f"SELECT COUNT(*) AS n FROM messages {where}", params
+                ).fetchone()["n"]
+            )
+            rows = self._conn.execute(
+                f"SELECT * FROM messages {where} "
+                "ORDER BY first_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return total, [dict(r) for r in rows]
+
+    def conversations(
+        self, instance: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        where = "WHERE instance_id=?" if instance else ""
+        params = [instance] if instance else []
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT phone, COUNT(*) AS count, MAX(first_seen_at) AS last_at
+                FROM messages {where}
+                GROUP BY phone ORDER BY last_at DESC LIMIT ?
+                """,
+                [*params, limit],
+            ).fetchall()
+        out = []
+        for row in rows:
+            with self._lock:
+                preview_row = self._conn.execute(
+                    "SELECT content FROM messages WHERE phone=? "
+                    "ORDER BY first_seen_at DESC, id DESC LIMIT 1",
+                    (row["phone"],),
+                ).fetchone()
+            preview = preview_row["content"][:80] if preview_row else ""
+            out.append(
+                {
+                    "phone": row["phone"],
+                    "count": int(row["count"]),
+                    "last_at": int(row["last_at"]),
+                    "last_preview": preview,
+                }
+            )
+        return out
+
+    def archived_counts(self, instance_id: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT box, COUNT(*) AS n FROM messages "
+                "WHERE instance_id=? GROUP BY box",
+                (instance_id,),
+            ).fetchall()
+        return {r["box"]: int(r["n"]) for r in rows}
+
+    def set_present_by_modem_index(
+        self, instance_id: str, modem_index: str, present: bool
+    ) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE messages SET present_on_modem=? "
+                "WHERE instance_id=? AND modem_index=?",
+                (1 if present else 0, instance_id, modem_index),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
+    # -- signal / traffic / device ---------------------------------------------
+    def add_signal_sample(
+        self,
+        instance_id: str,
+        signal: SignalInfo,
+        ts: int | None = None,
+        retention_days: int = 30,
+    ) -> int:
+        ts = ts or _now()
+        cap_id = (
+            self.store_capture(instance_id, signal.raw_capture, ts)
+            if signal.raw_capture is not None
+            else None
+        )
+        status_cap_id = (
+            self.store_capture(instance_id, signal.status_capture, ts)
+            if signal.status_capture is not None
+            else None
+        )
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                INSERT INTO signal_samples
+                    (instance_id, ts, rsrp_dbm, rsrq_db, sinr_db, rssi_dbm,
+                     signal_bars, network_type, band, cell_id, plmn, operator,
+                     raw_capture_id, status_capture_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    instance_id, ts, signal.rsrp_dbm, signal.rsrq_db,
+                    signal.sinr_db, signal.rssi_dbm, signal.signal_bars,
+                    signal.network_type, signal.band, signal.cell_id,
+                    signal.plmn, signal.operator, cap_id, status_cap_id,
+                ),
+            )
+            cutoff = ts - retention_days * 86400
+            self._conn.execute(
+                "DELETE FROM signal_samples WHERE instance_id=? AND ts<?",
+                (instance_id, cutoff),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def latest_signal(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM signal_samples WHERE instance_id=? "
+                "ORDER BY ts DESC, id DESC LIMIT 1",
+                (instance_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def signal_history(
+        self, instance_id: str, since: int, limit: int = 500
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM signal_samples WHERE instance_id=? AND ts>=? "
+                "ORDER BY ts ASC LIMIT ?",
+                (instance_id, since, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_traffic(
+        self, instance_id: str, traffic: TrafficStat, ts: int | None = None
+    ) -> None:
+        if traffic.period_start is None:
+            return
+        ts = ts or _now()
+        cap_id = (
+            self.store_capture(instance_id, traffic.raw_capture, ts)
+            if traffic.raw_capture is not None
+            else None
+        )
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO traffic_stats
+                    (instance_id, period_start, up_bytes, down_bytes,
+                     total_bytes, captured_at, raw_capture_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(instance_id, period_start) DO UPDATE SET
+                    up_bytes=excluded.up_bytes,
+                    down_bytes=excluded.down_bytes,
+                    total_bytes=excluded.total_bytes,
+                    captured_at=excluded.captured_at,
+                    raw_capture_id=excluded.raw_capture_id
+                """,
+                (
+                    instance_id, traffic.period_start, traffic.up_bytes,
+                    traffic.down_bytes, traffic.total_bytes, ts, cap_id,
+                ),
+            )
+            self._conn.commit()
+
+    def latest_traffic(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM traffic_stats WHERE instance_id=? "
+                "ORDER BY period_start DESC LIMIT 1",
+                (instance_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_device_info(
+        self, instance_id: str, model: str | None, firmware: str | None
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO device_info (instance_id, model, firmware, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(instance_id) DO UPDATE SET
+                    model=excluded.model, firmware=excluded.firmware,
+                    updated_at=excluded.updated_at
+                """,
+                (instance_id, model, firmware, _now()),
+            )
+            self._conn.commit()
+
+    def get_device_info(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM device_info WHERE instance_id=?", (instance_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    # -- sync state / audit -------------------------------------------------------
+    def record_poll(
+        self,
+        instance_id: str,
+        counts: dict[str, Any] | None = None,
+        error_class: str | None = None,
+        full_sync: bool = False,
+    ) -> None:
+        ts = _now()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT consecutive_errors FROM sync_state WHERE instance_id=?",
+                (instance_id,),
+            ).fetchone()
+            errors = 0 if error_class is None else (row["consecutive_errors"] + 1 if row else 1)
+            self._conn.execute(
+                """
+                INSERT INTO sync_state
+                    (instance_id, last_poll_at, last_full_sync_at,
+                     last_count_json, consecutive_errors, last_error_class)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(instance_id) DO UPDATE SET
+                    last_poll_at=excluded.last_poll_at,
+                    last_full_sync_at=CASE WHEN ? THEN excluded.last_poll_at
+                                           ELSE sync_state.last_full_sync_at END,
+                    last_count_json=COALESCE(excluded.last_count_json,
+                                             sync_state.last_count_json),
+                    consecutive_errors=excluded.consecutive_errors,
+                    last_error_class=excluded.last_error_class
+                """,
+                (
+                    instance_id, ts, ts if full_sync else None,
+                    json.dumps(counts) if counts is not None else None,
+                    errors, error_class,
+                ),
+            )
+            self._conn.commit()
+
+    def get_sync_state(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM sync_state WHERE instance_id=?", (instance_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def audit(
+        self,
+        actor: str,
+        action: str,
+        result: str,
+        instance_id: str | None = None,
+        target: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO audit_events "
+                "(ts, instance_id, actor, action, target, result, detail) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (_now(), instance_id, actor, action, target, result, detail),
+            )
+            self._conn.commit()
+
+    # -- commands (poller queue, docs/04) ---------------------------------------
+    def enqueue_command(
+        self,
+        instance_id: str,
+        cmd_type: str,
+        payload: dict[str, Any],
+        idempotency_key: str | None = None,
+        actor: str = "api",
+    ) -> tuple[int, bool]:
+        """Returns (command id, created). Idempotent replays return original."""
+        ts = _now()
+        with self._lock:
+            if idempotency_key:
+                row = self._conn.execute(
+                    "SELECT id FROM commands WHERE instance_id=? AND idempotency_key=?",
+                    (instance_id, idempotency_key),
+                ).fetchone()
+                if row:
+                    return int(row["id"]), False
+            cur = self._conn.execute(
+                """
+                INSERT INTO commands
+                    (instance_id, type, payload_json, status, idempotency_key,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, 'queued', ?, ?, ?)
+                """,
+                (instance_id, cmd_type, json.dumps(payload), idempotency_key, ts, ts),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid), True
+
+    def get_command(self, command_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM commands WHERE id=?", (command_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def next_queued_commands(
+        self, instance_id: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM commands WHERE instance_id=? AND status='queued' "
+                "ORDER BY created_at ASC, id ASC LIMIT ?",
+                (instance_id, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_command(
+        self,
+        command_id: int,
+        status: str,
+        result: dict[str, Any] | None = None,
+        error_detail: str | None = None,
+        run_id: int | None = None,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE commands SET status=?, result_json=?,
+                    error_detail=?, run_id=COALESCE(?, run_id), updated_at=?
+                WHERE id=?
+                """,
+                (
+                    status,
+                    json.dumps(result) if result is not None else None,
+                    error_detail, run_id, _now(), command_id,
+                ),
+            )
+            self._conn.commit()
+
+    def command_counts(self, instance_id: str, cmd_type: str, status: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM commands WHERE instance_id=? "
+                "AND type=? AND status=?",
+                (instance_id, cmd_type, status),
+            ).fetchone()
+        return int(row["n"])
+
+    # -- USSD runs ----------------------------------------------------------------
+    def create_ussd_run(self, instance_id: str, code: str, source: str = "api") -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO ussd_runs "
+                "(instance_id, code, status, source, started_at) "
+                "VALUES (?, ?, 'running', ?, ?)",
+                (instance_id, code, source, _now()),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def get_ussd_run(self, run_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ussd_runs WHERE id=?", (run_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def running_ussd_run(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ussd_runs WHERE instance_id=? AND status='running' "
+                "ORDER BY started_at ASC LIMIT 1",
+                (instance_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_ussd_run(
+        self,
+        run_id: int,
+        status: str | None = None,
+        steps: list[dict[str, Any]] | None = None,
+        final_text: str | None = None,
+        error_detail: str | None = None,
+        capture_ids: list[int] | None = None,
+        finished: bool = False,
+    ) -> None:
+        assignments, params = [], []
+        if status is not None:
+            assignments.append("status=?")
+            params.append(status)
+        if steps is not None:
+            assignments.append("steps_json=?")
+            params.append(json.dumps(steps))
+        if final_text is not None:
+            assignments.append("final_text=?")
+            params.append(final_text)
+        if error_detail is not None:
+            assignments.append("error_detail=?")
+            params.append(error_detail)
+        if capture_ids is not None:
+            assignments.append("capture_ids=?")
+            params.append(json.dumps(capture_ids))
+        if finished:
+            assignments.append("finished_at=?")
+            params.append(_now())
+        if not assignments:
+            return
+        with self._lock:
+            self._conn.execute(
+                f"UPDATE ussd_runs SET {', '.join(assignments)} WHERE id=?",
+                (*params, run_id),
+            )
+            self._conn.commit()
+
+    def list_ussd_runs(
+        self, instance_id: str | None = None, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        where = "WHERE instance_id=?" if instance_id else ""
+        params = [instance_id] if instance_id else []
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM ussd_runs {where} ORDER BY started_at DESC LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- STK runs -------------------------------------------------------------------
+    def create_stk_run(
+        self, instance_id: str, script: list[dict[str, Any]], source: str = "api"
+    ) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO stk_runs "
+                "(instance_id, script_json, status, source, started_at) "
+                "VALUES (?, ?, 'pending', ?, ?)",
+                (instance_id, json.dumps(script), source, _now()),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def finish_stk_run(
+        self, run_id: int, status: str, error_detail: str | None = None
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE stk_runs SET status=?, error_detail=?, finished_at=? "
+                "WHERE id=?",
+                (status, error_detail, _now(), run_id),
+            )
+            self._conn.commit()
+
+    def add_stk_step(
+        self,
+        run_id: int,
+        seq: int,
+        cmd_type: int | None,
+        cmd_type_name: str | None,
+        cmd_index: int | None,
+        text: str | None,
+        items: list[str] | None,
+        response_sent: dict[str, Any] | None,
+        capture: RawCapture | None,
+        instance_id: str,
+    ) -> int:
+        cap_id = (
+            self.store_capture(instance_id, capture) if capture is not None else None
+        )
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                INSERT OR REPLACE INTO stk_steps
+                    (run_id, seq, cmd_type, cmd_type_name, cmd_index, text,
+                     items_json, response_sent_json, raw_capture_id, ts)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id, seq, cmd_type, cmd_type_name, cmd_index, text,
+                    json.dumps(items) if items is not None else None,
+                    json.dumps(response_sent) if response_sent is not None else None,
+                    cap_id, _now(),
+                ),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def get_stk_run(self, run_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM stk_runs WHERE id=?", (run_id,)
+            ).fetchone()
+            if not row:
+                return None
+            steps = self._conn.execute(
+                "SELECT * FROM stk_steps WHERE run_id=? ORDER BY seq ASC", (run_id,)
+            ).fetchall()
+        run = dict(row)
+        run["steps"] = [dict(s) for s in steps]
+        return run
+
+    def list_stk_runs(
+        self, instance_id: str | None = None, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        where = "WHERE instance_id=?" if instance_id else ""
+        params = [instance_id] if instance_id else []
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM stk_runs {where} ORDER BY started_at DESC LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- counters for metrics ---------------------------------------------------------
+    def count_rows(self, table: str, instance_id: str | None = None) -> int:
+        allowed = {
+            "messages", "ussd_runs", "stk_runs", "signal_samples",
+            "raw_captures", "audit_events",
+        }
+        if table not in allowed:
+            raise ValueError(f"table {table!r} not countable")
+        with self._lock:
+            if instance_id:
+                row = self._conn.execute(
+                    f"SELECT COUNT(*) AS n FROM {table} WHERE instance_id=?",
+                    (instance_id,),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    f"SELECT COUNT(*) AS n FROM {table}"
+                ).fetchone()
+        return int(row["n"])
+
+    def backup_to(self, target: str | Path) -> None:
+        """Consistent snapshot via VACUUM INTO (never copy a live DB file)."""
+        target = Path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        escaped = str(target).replace("'", "''")
+        with self._lock:
+            self._conn.execute(f"VACUUM INTO '{escaped}'")
+            self._conn.commit()

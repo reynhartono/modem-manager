@@ -89,6 +89,17 @@ class SignalInfo:
 
 
 @dataclass
+class TrafficStat:
+    """Cumulative counters for one period (adapter-reported, raw preserved)."""
+
+    period_start: str | None = None  # ISO date YYYY-MM-DD of period start
+    up_bytes: int | None = None
+    down_bytes: int | None = None
+    total_bytes: int | None = None
+    raw_capture: RawCapture | None = None
+
+
+@dataclass
 class DeviceInfo:
     model: str | None = None
     firmware: str | None = None
@@ -126,7 +137,11 @@ class ModemAdapter(ABC):
     def get_messages(
         self, box: str, page: int = 1, page_size: int = 20
     ) -> list[Message]:
-        """One page of messages for a box, newest first."""
+        """One page of a box, newest first."""
+
+    def get_traffic(self) -> TrafficStat:
+        """Cumulative counter snapshot. Default: unsupported."""
+        raise NotSupportedError(f"adapter '{self.slug}' has no traffic counter")
 
     def close(self) -> None:
         """Release the modem session. Default: nothing to release."""
