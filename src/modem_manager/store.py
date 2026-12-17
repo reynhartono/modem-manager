@@ -349,6 +349,13 @@ class Store:
             if rows:
                 self._conn.commit()
 
+    def message_exists(self, instance_id: str, content_hash_value: str) -> bool:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM messages WHERE instance_id=? AND content_hash=?",
+                (instance_id, content_hash_value),
+            ).fetchone() is not None
+
     def upsert_message(
         self, instance_id: str, msg: Message, ts: int | None = None,
         pull_id: int | None = None,

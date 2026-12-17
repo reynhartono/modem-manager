@@ -115,10 +115,8 @@ class ModemPoller:
     def sync_box_once(
         self, box: str, full: bool = False, pull_id: int | None = None
     ) -> dict[str, int]:
-        if pull_id is None:
-            pull_id = self._ensure_pull("full-sync" if full else "count-sync")
         stats = {"pages": 0, "seen": 0, "created": 0}
-        seen_hashes: set[str] = set()
+        fetched = []
         page = 1
         while page <= 1000:
             messages = self.adapter.get_messages(
@@ -127,22 +125,40 @@ class ModemPoller:
             if not messages:
                 break
             stats["pages"] += 1
-            for msg in messages:
-                _msg_id, created = self.store.upsert_message(
-                    self.instance_id, msg, pull_id=pull_id
-                )
-                stats["seen"] += 1
-                stats["created"] += 1 if created else 0
-                if full:
-                    seen_hashes.add(
-                        content_hash(
-                            self.instance_id, box, msg.phone,
-                            msg.modem_date_raw, msg.content,
-                        )
-                    )
+            fetched.extend(messages)
             if len(messages) < self.settings.page_size:
                 break
             page += 1
+        # Register a pull only when this sync found a message the archive has
+        # never seen; otherwise create no batch row and leave stamps alone.
+        has_new = any(
+            not self.store.message_exists(
+                self.instance_id,
+                content_hash(
+                    self.instance_id, box, m.phone, m.modem_date_raw, m.content
+                ),
+            )
+            for m in fetched
+        )
+        if pull_id is None:
+            if self._pull_id is not None:
+                pull_id = self._pull_id
+            elif has_new:
+                pull_id = self._ensure_pull("full-sync" if full else "count-sync")
+        seen_hashes: set[str] = set()
+        for msg in fetched:
+            _msg_id, created = self.store.upsert_message(
+                self.instance_id, msg, pull_id=pull_id
+            )
+            stats["seen"] += 1
+            stats["created"] += 1 if created else 0
+            if full:
+                seen_hashes.add(
+                    content_hash(
+                        self.instance_id, box, msg.phone,
+                        msg.modem_date_raw, msg.content,
+                    )
+                )
         if full:
             stats["absent"] = self.store.mark_absent(
                 self.instance_id, box, seen_hashes

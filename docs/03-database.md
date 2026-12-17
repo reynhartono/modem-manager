@@ -48,9 +48,11 @@ Headers/cookies are **never** stored. Auth endpoints are never captured
 | `pull_id` | INTEGER FK NULL → `pull_batches.id` | Pull batch that last listed this row (see below) |
 
 `pull_batches` (`id`, `instance_id`, `started_at`, `source`): one batch per
-poller cycle that syncs messages, spanning all boxes. Every message upsert
-in that cycle stamps the row's `pull_id` (refreshed on re-seen; rows absent
-from a full sync keep their older pull). Pre-existing rows are backfilled
+poller cycle *that found at least one new message*, spanning all boxes synced
+in that cycle. Upserts in such a cycle stamp the row's `pull_id` (refreshed
+on re-seen; rows absent from a full sync keep their older pull). Cycles with
+nothing new register no pull and leave stamps unchanged — no empty batch
+rows. Pre-existing rows are backfilled
 once to a per-instance `legacy-backfill` pull. Pull ids are *not* derived
 from `raw_captures`: capture rows dedupe by body hash, so a refetched
 identical page reuses its first capture id and cannot sequence pulls.
