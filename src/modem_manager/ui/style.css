@@ -20,8 +20,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.45 sy
 .shell { display: grid; grid-template-columns: 224px 1fr; min-height: 100vh; }
 .side { background: var(--panel); border-right: 1px solid var(--border); padding: 16px 12px; display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; padding: 0 8px; }
-.logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); flex: none; }
-.logo svg { display: block; }
+.brand-icon { width: 36px; height: 36px; flex: none; display: block; }
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 .nav-btn:hover { background: var(--panel2); color: var(--ink); }
