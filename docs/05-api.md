@@ -34,6 +34,13 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
 - `GET /conversations?instance=&phone=&q=&limit=&offset=` — archive grouped by
   (instance, peer number), latest batch first then modem date:
   `{instance_id, phone, count, unread, last_at, last_modem_at, last_preview}` (preview truncated server-side).
+  The response also carries a top-level `unread_total` (effective unread
+  across all matching conversations) for badges.
+  `unread` is the *effective* count: modem-unread minus rows carrying the
+  our-UI overlay (`user_read_at`). `POST /conversations/read`
+  `{instance, phone}` sets that overlay for a whole conversation; message
+  objects expose `read` (effective), `modem_read` (modem flag), and
+  `read_at` (overlay timestamp).
 
 ### Send / modem actions (queued to the owning poller)
 

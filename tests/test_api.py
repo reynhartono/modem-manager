@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from fake_adapter import FakeAdapter
+from fake_adapter import FakeAdapter, _msg
 from modem_manager.api import create_app
 from modem_manager.poller import ModemPoller, PollSettings
 from modem_manager.store import Store
@@ -152,6 +152,31 @@ def test_stk_run_flow(env) -> None:
     assert run["status"] == "success"
     assert [s["cmd_type"] for s in run["steps"]] == [0, 1, 99]
     assert run["steps"][0]["items"] == ["Balance", "Help"]
+
+
+def test_conversation_read_overlay(env) -> None:
+    store, _fake, _poller, client = env
+    store.upsert_message(
+        "modem-1",
+        _msg("49999", "inbox", "+15550001111", "overlay probe", "2026-01-01 00:00:00", None, False),
+    )
+    first = client.get("/conversations", params={"instance": "modem-1"}, headers=AUTH).json()
+    mine = next(c for c in first["conversations"] if c["phone"] == "+15550001111")
+    assert mine["unread"] == 1
+    res = client.post(
+        "/conversations/read",
+        json={"instance": "modem-1", "phone": "+15550001111"},
+        headers=AUTH,
+    )
+    assert res.status_code == 200 and res.json()["updated"] == 1
+    convs = client.get("/conversations", params={"instance": "modem-1"}, headers=AUTH).json()["conversations"]
+    mine = next(c for c in convs if c["phone"] == "+15550001111")
+    assert mine["unread"] == 0
+    assert client.get("/conversations", params={"instance": "modem-1"}, headers=AUTH).json()["unread_total"] < first["unread_total"]
+    msgs = client.get(
+        "/messages", params={"instance": "modem-1", "phone": "+15550001111"}, headers=AUTH
+    ).json()["messages"]
+    assert msgs and all(m["read"] and not m["modem_read"] for m in msgs)
 
 
 def test_stk_session_flow(env) -> None:

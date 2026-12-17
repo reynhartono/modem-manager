@@ -37,6 +37,22 @@ def make_message(**overrides) -> Message:
     return Message(**kwargs)
 
 
+def test_user_read_overlay_merges_with_modem_flag(tmp_path) -> None:
+    store = Store(tmp_path / "a.db")
+    msg = make_message()  # read=False by default
+    store.upsert_message("modem-1", msg)
+    assert store.conversations("modem-1")[0]["unread"] == 1
+    assert store.conversations_unread_total("modem-1") == 1
+    assert store.mark_conversation_read("modem-1", msg.phone) == 1
+    assert store.mark_conversation_read("modem-1", msg.phone) == 0
+    assert store.conversations("modem-1")[0]["unread"] == 0
+    assert store.conversations_unread_total("modem-1") == 0
+    # A resync with the modem still reporting unread must not clear the overlay.
+    store.upsert_message("modem-1", make_message())
+    assert store.conversations("modem-1")[0]["unread"] == 0
+    assert store.unread_inbox_count("modem-1") == 0
+
+
 def test_conversations_grouped_by_instance_paged_and_searchable(tmp_path) -> None:
     store = Store(tmp_path / "t.db")
     store.upsert_message(

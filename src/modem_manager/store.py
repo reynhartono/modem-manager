@@ -85,6 +85,7 @@ MIGRATIONS: list[str] = [
         first_seen_at INTEGER NOT NULL,
         last_seen_at INTEGER NOT NULL,
         batch_id INTEGER REFERENCES message_batches(id),
+        user_read_at INTEGER,
         UNIQUE(instance_id, content_hash)
     );
     CREATE INDEX IF NOT EXISTS idx_messages_phone
@@ -285,6 +286,11 @@ class Store:
                 self._conn.execute(
                     "ALTER TABLE messages ADD COLUMN batch_id INTEGER "
                     "REFERENCES message_batches(id)"
+                )
+            if "user_read_at" not in cols:
+                # Our-UI read overlay (see mark_conversation_read); sync never clears it.
+                self._conn.execute(
+                    "ALTER TABLE messages ADD COLUMN user_read_at INTEGER"
                 )
             self._conn.execute("DROP INDEX IF EXISTS idx_messages_pull")
             self._conn.execute(
@@ -560,7 +566,7 @@ class Store:
                        MAX(first_seen_at) AS last_at,
                        MAX(batch_id) AS last_batch,
                        MAX({_MODEM_DATE_KEY}) AS last_modem_at,
-                       SUM(CASE WHEN read=0 AND present_on_modem=1
+                       SUM(CASE WHEN read=0 AND user_read_at IS NULL AND present_on_modem=1
                                 THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
                 GROUP BY instance_id, phone
@@ -1173,11 +1179,44 @@ class Store:
                 ).fetchone()
         return int(row["n"])
 
+    def mark_conversation_read(self, instance_id: str, phone: str) -> int:
+        """Set the our-UI read overlay for a whole conversation.
+
+        Effective read = user_read_at IS NOT NULL OR read=1 (modem flag).
+        Sync upserts refresh the modem flag but never clear user_read_at,
+        and the overlay survives the modem copy being deleted.
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE messages SET user_read_at=? "
+                "WHERE instance_id=? AND phone=? AND user_read_at IS NULL",
+                (_now(), instance_id, phone),
+            )
+            self._conn.commit()
+            return int(cur.rowcount)
+
+    def conversations_unread_total(
+        self,
+        instance_id: str | None = None,
+        q: str | None = None,
+        phone: str | None = None,
+    ) -> int:
+        """Effective unread total across conversations (sum of the badges)."""
+        where, params = self._conversation_where(instance_id, q, phone)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN read=0 AND user_read_at IS NULL "
+                "AND present_on_modem=1 THEN 1 ELSE 0 END), 0) AS n "
+                f"FROM messages {where}",
+                params,
+            ).fetchone()
+        return int(row["n"])
+
     def unread_inbox_count(self, instance_id: str) -> int:
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) AS n FROM messages WHERE instance_id=? "
-                "AND box='inbox' AND read=0 AND present_on_modem=1",
+                "AND box='inbox' AND read=0 AND user_read_at IS NULL AND present_on_modem=1",
                 (instance_id,),
             ).fetchone()
         return int(row["n"])

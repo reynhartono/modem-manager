@@ -193,7 +193,6 @@ async function loadDashboard() {
     const up = metric("modem_month_bytes", { instance: inst.id, direction: "up" });
     const down = metric("modem_month_bytes", { instance: inst.id, direction: "down" });
     const unread = metric("modem_sms_unread", { instance: inst.id });
-    if (unread != null) unreadTotal += unread;
     const arch = (box) => metric("modem_sms_archived", { instance: inst.id, box });
     const maxBar = Math.max(up || 0, down || 0, 1);
     const tbar = (lbl, val, cls) =>
@@ -228,8 +227,7 @@ async function loadDashboard() {
   }
   grid.innerHTML = cards.join("") || `<p class="muted">No modems configured.</p>`;
   grid.querySelectorAll("[data-goto-messages]").forEach((b) => { b.onclick = () => switchTab("messages"); });
-  const badge = $("unread-badge");
-  badge.textContent = unreadTotal; badge.hidden = unreadTotal === 0;
+  await refreshUnreadBadge();
   for (const canvas of grid.querySelectorAll("canvas.spark")) {
     const instId = canvas.dataset.spark;
     try {
@@ -265,7 +263,7 @@ async function loadConversations(reset) {
     if (reset) list.innerHTML = "";
     for (const conv of data.conversations) {
       const btn = document.createElement("button");
-      btn.className = "conv" + (isActiveConv(conv) ? " active" : "");
+      btn.className = "conv" + (conv.unread ? " is-unread" : "") + (isActiveConv(conv) ? " active" : "");
       btn.dataset.key = conversationKey(conv);
       const digits = String(conv.phone).replace(/\D/g, "");
       btn.innerHTML = `<span class="avatar">${esc(digits.slice(-2) || "•")}</span>
@@ -336,6 +334,65 @@ async function loadThreadPage(reset) {
   }
 }
 
+function convRow(instance, phone) {
+  return [...document.querySelectorAll(".conv")].find((el) => el.dataset.key === `${instance}|${phone}`) || null;
+}
+
+function setConvRowUnread(btn, unread, count) {
+  if (!btn) return;
+  btn.classList.toggle("is-unread", unread);
+  const old = btn.querySelector(".unread");
+  if (old) old.remove();
+  if (unread && count) {
+    const s = document.createElement("span");
+    s.className = "unread";
+    s.textContent = count;
+    btn.appendChild(s);
+  }
+}
+
+function adjustBadge(delta) {
+  const badge = $("unread-badge");
+  const cur = Number(badge.textContent || 0);
+  const next = Math.max(0, (Number.isFinite(cur) ? cur : 0) + delta);
+  badge.textContent = next;
+  badge.hidden = next === 0;
+}
+
+async function refreshUnreadBadge() {
+  try {
+    const data = await api("/conversations?limit=1");
+    const total = data.unread_total ?? 0;
+    const badge = $("unread-badge");
+    badge.textContent = total;
+    badge.hidden = total === 0;
+  } catch (_) { /* keep the current badge */ }
+}
+
+async function markThreadRead(instance, phone) {
+  const btn = convRow(instance, phone);
+  const badgeEl = btn ? btn.querySelector(".unread") : null;
+  const prevUnread = badgeEl ? Number(badgeEl.textContent || 0) : 0;
+  // Optimistic local thin + badge decrease; the server response below is
+  // the source of truth and restores bold if it still reports unread.
+  if (btn && prevUnread) {
+    setConvRowUnread(btn, false, 0);
+    adjustBadge(-prevUnread);
+  }
+  try {
+    await api("/conversations/read", { method: "POST", body: JSON.stringify({ instance, phone }) });
+    const q = new URLSearchParams({ instance, phone, limit: "1" });
+    const data = await api(`/conversations?${q}`);
+    const server = (data.conversations || [])[0];
+    const serverUnread = server ? Number(server.unread || 0) : 0;
+    if (serverUnread > 0) setConvRowUnread(convRow(instance, phone), true, serverUnread);
+    await refreshUnreadBadge();
+  } catch (_) {
+    if (btn && prevUnread) setConvRowUnread(btn, true, prevUnread);
+    await refreshUnreadBadge();
+  }
+}
+
 async function openThread(instance, phone) {
   drafts[composeKey()] = $("compose-text").value;
   activeThread = { instance, phone };
@@ -353,6 +410,7 @@ async function openThread(instance, phone) {
   $("compose-text").style.height = "auto";
   $("compose-text").dispatchEvent(new Event("input"));
   try { await loadThreadPage(true); } catch (err) { toast(err.message); }
+  markThreadRead(instance, phone);
 }
 
 function startNewMessage() {

@@ -44,6 +44,7 @@ Headers/cookies are **never** stored. Auth endpoints are never captured
 | `read` | INTEGER 0/1 | Last seen on modem |
 | `is_part`, `concat_ref`, `part_index`, `part_count` | multipart columns | Multipart bookkeeping, nullable |
 | `present_on_modem` | INTEGER 0/1 | Flips off when a sync no longer lists it |
+| `user_read_at` | INTEGER NULL | Our-UI read overlay; effective read = `user_read_at IS NOT NULL OR read=1`. Sync never clears it; survives modem deletion |
 | `first_seen_at`, `last_seen_at` | INTEGER | UTC epoch seconds (archive authority) |
 | `batch_id` | INTEGER FK NULL → `message_batches.id` | Message batch that last listed this row (see below) |
 

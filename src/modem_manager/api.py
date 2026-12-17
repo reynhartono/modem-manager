@@ -156,7 +156,9 @@ def create_app(
             "modem_date": row["modem_date_raw"],
             "modem_date_epoch": row["modem_date_epoch"],
             "batch_id": row["batch_id"] if "batch_id" in row.keys() else None,
-            "read": bool(row["read"]),
+            "read": bool(row["read"] or row.get("user_read_at")),
+            "modem_read": bool(row["read"]),
+            "read_at": row.get("user_read_at") if "user_read_at" in row.keys() else None,
             "is_part": bool(row["is_part"]),
             "present_on_modem": bool(row["present_on_modem"]),
             "first_seen_at": row["first_seen_at"],
@@ -275,6 +277,15 @@ def create_app(
         )
         return {"total": total, "messages": [public_message(r) for r in rows]}
 
+    @app.post("/conversations/read")
+    def mark_conversation_read(payload: dict[str, Any], _auth: bool = Depends(require_auth)) -> Any:
+        instance = payload.get("instance")
+        phone = payload.get("phone")
+        if not isinstance(instance, str) or not instance or not isinstance(phone, str) or not phone:
+            return _error(422, "validation", "invalid request fields: instance, phone")
+        updated = store.mark_conversation_read(instance, phone)
+        return {"instance": instance, "phone": phone, "updated": updated}
+
     @app.get("/messages/contacts")
     def message_contacts(
         instance: str | None = None,
@@ -313,6 +324,9 @@ def create_app(
         offset = max(0, offset)
         return {
             "total": store.conversations_total(instance=instance, q=q, phone=phone),
+            "unread_total": store.conversations_unread_total(
+                instance_id=instance, q=q, phone=phone
+            ),
             "conversations": store.conversations(
                 instance=instance, q=q, phone=phone, limit=limit, offset=offset
             ),
