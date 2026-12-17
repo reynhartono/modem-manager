@@ -906,6 +906,59 @@ class Store:
                 ).fetchone()
         return int(row["n"])
 
+    def unread_inbox_count(self, instance_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM messages WHERE instance_id=? "
+                "AND box='inbox' AND read=0 AND present_on_modem=1",
+                (instance_id,),
+            ).fetchone()
+        return int(row["n"])
+
+    def inbox_on_modem_count(self, instance_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM messages WHERE instance_id=? "
+                "AND box='inbox' AND present_on_modem=1",
+                (instance_id,),
+            ).fetchone()
+        return int(row["n"])
+
+    def ussd_status_counts(self, instance_id: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT status, COUNT(*) AS n FROM ussd_runs "
+                "WHERE instance_id=? GROUP BY status",
+                (instance_id,),
+            ).fetchall()
+        return {r["status"]: int(r["n"]) for r in rows}
+
+    def stk_status_counts(self, instance_id: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT status, COUNT(*) AS n FROM stk_runs "
+                "WHERE instance_id=? GROUP BY status",
+                (instance_id,),
+            ).fetchall()
+        return {r["status"]: int(r["n"]) for r in rows}
+
+    def webhook_audit_totals(self) -> tuple[int, int, int]:
+        """(firing seen, sends queued, resolved skipped) from webhook audits."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT detail FROM audit_events WHERE action='alertmanager_webhook'"
+            ).fetchall()
+        firing = queued = resolved = 0
+        for row in rows:
+            try:
+                detail = json.loads(row["detail"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            firing += int(detail.get("firing") or 0)
+            queued += int(detail.get("queued") or 0)
+            resolved += int(detail.get("resolved_skipped") or 0)
+        return firing, queued, resolved
+
     def backup_to(self, target: str | Path) -> None:
         """Consistent snapshot via VACUUM INTO (never copy a live DB file)."""
         target = Path(target)

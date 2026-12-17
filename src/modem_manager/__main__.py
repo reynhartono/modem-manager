@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         name="nightly-snapshot", daemon=True,
     ).start()
 
-    app = create_app(store, pollers, api_token, alert_recipients=alert_recipients)
+    app = create_app(store, pollers, api_token, alert_recipients=alert_recipients, backup_dir=backup_dir)
     uvicorn.run(app, host=host, port=port)
     return 0
 

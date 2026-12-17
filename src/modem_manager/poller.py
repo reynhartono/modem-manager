@@ -57,6 +57,7 @@ class ModemPoller:
         self._last_full_sync_at = 0.0
         self._last_counts: dict[str, int] = {}
         self._last_send_at = 0.0
+        self.error_counts: dict[str, int] = {}
         state = store.get_sync_state(self.instance_id)
         if state:
             if state.get("last_full_sync_at"):
@@ -446,6 +447,8 @@ class ModemPoller:
             self.poll_ussd_once()
         except Exception as exc:
             errors.append(type(exc).__name__)
+        for error_class in errors:
+            self.error_counts[error_class] = self.error_counts.get(error_class, 0) + 1
         self.store.record_poll(
             self.instance_id,
             counts=self._last_counts or None,
@@ -471,7 +474,7 @@ class ModemPoller:
 def build_pollers_from_config(
     store: Store, config_path: str, env_path: str
 ) -> list[ModemPoller]:
-    instances, _env = load_config(config_path, env_path)
+    instances, env = load_config(config_path, env_path)
     settings = PollSettings()
     try:
         import yaml

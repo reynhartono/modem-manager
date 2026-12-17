@@ -44,7 +44,12 @@ def load_env_file(
     import os
 
     env: dict[str, str] = dict(os.environ) if include_environ else {}
-    for raw_line in Path(path).read_text(encoding="utf-8").splitlines():
+    env_path = Path(path)
+    if not env_path.is_file():
+        # File absent (e.g. container started with compose env_file):
+        # process env is the source; missing-required errors surface later.
+        return env
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -87,7 +92,7 @@ def resolve_instances(
 def load_config(
     config_path: str | Path, env_path: str | Path
 ) -> tuple[list[InstanceConfig], dict[str, str]]:
-    env = load_env_file(env_path)
+    env = load_env_file(env_path, include_environ=True)
     data = yaml.safe_load(Path(config_path).read_text(encoding="utf-8")) or {}
     return resolve_instances(data, env), env
 

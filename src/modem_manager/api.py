@@ -18,11 +18,12 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .metrics import render_metrics
 from .poller import ModemPoller
 from .store import Store
 
@@ -68,6 +69,7 @@ def create_app(
     pollers: dict[str, ModemPoller],
     api_token: str,
     alert_recipients: list[str] | None = None,
+    backup_dir: str | Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="modem-manager", docs_url=None, redoc_url=None)
     sessions: dict[str, float] = {}
@@ -617,6 +619,14 @@ def create_app(
         if firing and (not recipients or send_instance is None):
             out["detail"] = "no send-capable instance or ALERT_SMS_TO recipient configured"
         return out
+
+    # -- metrics (open scrape endpoint; carries no content) -------------------------
+    @app.get("/metrics")
+    def metrics() -> PlainTextResponse:
+        return PlainTextResponse(
+            render_metrics(store, pollers, backup_dir),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     # -- Web UI --------------------------------------------------------------------------------------
     @app.get("/")
