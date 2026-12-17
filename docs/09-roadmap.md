@@ -103,6 +103,17 @@ verified live (never claim hardware-verified behavior from fake tests).
 - Exit: dashboard shows signal/traffic/archive panels from live data;
   `ModemDown` rule fires in a controlled test
 
+### Phase 4 findings (implemented; operator wiring pending)
+
+- `/metrics` renders from store+poller state only (scrapes never touch
+  the modem) and is covered by tests, including "no phones/content in
+  labels". Dashboard JSON + alert rules parse-validated in tests.
+- Docker image builds and smokes green (health/metrics/UI served;
+  compose-style env_file without an in-image `.env` works).
+- Remaining operator steps, not code: add the Prometheus scrape job +
+  rules, import/provision the dashboard, and run the controlled
+  `ModemDown` drill on the live stack.
+
 ## Phase 5 — More brands / optional extras
 
 - ZTE adapter spike first (largest reference base), then others per
@@ -110,6 +121,18 @@ verified live (never claim hardware-verified behavior from fake tests).
   probe and capability-matrix update
 - Multipart reassembly in poller if a brand requires it (Q5)
 - UI polish driven by actual use (core communications UI ships in Phases 2–3)
+
+### Phase 5 findings so far (ZTE skeleton)
+
+- ZTE is registered in the brand factory as a skeleton: all capabilities
+  `False`, every operation raises `NotSupportedError` cleanly (tested).
+  Blocker: no ZTE LTE/SMS hardware exists in the lab to spike — the LAN
+  ZTE unit is an ONT without SMS — so no protocol behavior is guessed.
+  Spike checklist lives in `adapters/zte.py`; capability flags get set
+  only from a live read-only probe when hardware lands.
+- UI polish shipped without usage data is limited to durability basics:
+  paged message browsing (load-more) included; deeper polish waits for
+  actual use, per the phase exit above.
 
 ## Explicitly not in the roadmap
 

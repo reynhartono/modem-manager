@@ -71,3 +71,27 @@ temp. A backup that has never been opened is a hope, not a backup.
   snapshot (same `VACUUM INTO` path) kept until the new version passes a
   smoke check.
 - Rollback: previous image + pre-upgrade snapshot restore (above).
+
+## Deployment (implemented shape)
+
+- Run host-local for development:
+  `python -m modem_manager.poller --once` (one full cycle) or
+  `python -m modem_manager` (pollers + API/UI on `api.port`, default 8090).
+- Container: `Dockerfile` + `docker-compose.example.yml`. Point
+  `env_file` at the host's real `.env` (absolute path); inside it set
+  `ARCHIVE_DB_PATH=/data/modem_manager.db` and `BACKUP_DIR=/backups`.
+  Compose-style env vars alone (no `.env` file in the image) work.
+- Nightly snapshot thread in `__main__` creates `BACKUP_DIR` snapshots
+  with manifests; copy that directory off-host per the backup target.
+- Restore drill: `python -m modem_manager.backup drill --db <path>
+  --backup-dir <dir> --scratch <dir>` (creates snapshot, restores to
+  scratch, compares integrity + row counts).
+- Prometheus: scrape `http://<lan-host>:8090/metrics` (extend
+  `config.example.yaml` scrape-note in `docs/06`), load
+  `rules/modem-alerts.yml`, import
+  `dashboards/grafana/modem-manager.json`. Keep the port LAN-only; the
+  token protects the API/UI, `/metrics` carries no content but should
+  still not be public.
+- Alertmanager → SMS: set `ALERT_SMS_TO` (comma-separated numbers) in
+  `.env`; firing alerts enqueue SMS via the first send-capable instance,
+  resolved alerts send nothing (fingerprint-deduped).

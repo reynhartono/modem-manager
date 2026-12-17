@@ -16,8 +16,13 @@ Vendor-agnostic LTE modem tooling built around four jobs:
    counts, poll health) plus a dashboard + alert-rule design that drops into
    an existing Prometheus/Grafana stack.
 
-> **Status: Phase 0 — design docs only.** No application code exists yet.
-> See `docs/09-roadmap.md`. Do not start a phase without an explicit go-ahead.
+> **Status: Phases 1–4 implemented; Phase 5 in progress.** Huawei HiLink
+> (B310 class) is live-verified end to end: verbatim-raw archiving, REST
+> API (send / interactive USSD / scripted STK), replacement web UI,
+> Prometheus `/metrics` + dashboard + alert rules, nightly snapshots,
+> Dockerfile. ZTE is a registered skeleton pending a hardware spike.
+> See `docs/09-roadmap.md` for per-phase findings and remaining operator
+> steps (deploy wiring, 7-day soak, approved-target live send/USSD tests).
 
 ## Why vendor-agnostic
 

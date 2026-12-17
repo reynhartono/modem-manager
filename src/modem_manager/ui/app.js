@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 let instances = [];
 let activeUssdRun = null;
 let pollTimer = null;
+let messageOffset = 0;
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -85,8 +86,9 @@ async function loadDashboard() {
   }
 }
 
-async function runMessageSearch(ev) {
+async function runMessageSearch(ev, append = false) {
   if (ev) ev.preventDefault();
+  if (!append) messageOffset = 0;
   const params = new URLSearchParams();
   const set = (k, v) => { if (v) params.set(k, v); };
   set("instance", $("ms-instance").value);
@@ -94,9 +96,12 @@ async function runMessageSearch(ev) {
   set("box", $("ms-box").value);
   set("q", $("ms-q").value.trim());
   params.set("limit", "100");
+  params.set("offset", String(messageOffset));
   const data = await api(`/messages?${params}`);
   const list = $("message-list");
-  list.innerHTML = `<p>${data.total} message(s)</p>`;
+  if (!append) list.innerHTML = `<p>${data.total} message(s)</p>`;
+  messageOffset += data.messages.length;
+  $("ms-more").hidden = messageOffset >= data.total;
   for (const msg of data.messages) {
     const row = document.createElement("button");
     row.className = "message-row";
@@ -229,6 +234,7 @@ function wireEvents() {
     }
   };
   $("message-search").onsubmit = runMessageSearch;
+  $("ms-more").onclick = () => runMessageSearch(null, true);
   $("send-form").onsubmit = async (ev) => {
     ev.preventDefault();
     const to = $("send-to").value.split(",").map((s) => s.trim()).filter(Boolean);
