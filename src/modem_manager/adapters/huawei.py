@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Callable, TypeVar
 from urllib.parse import urlparse
@@ -368,3 +369,44 @@ class HuaweiAdapter(ModemAdapter):
                 closer()
             except Exception:
                 pass
+
+    # -- Phase 1 probe helpers (read-only; used by modem_manager.probe) ----
+    def probe_force_relogin(self) -> DeviceInfo:
+        """Log out, then prove the next call re-authenticates (Phase 1 exit)."""
+        user_session = getattr(self._connection, "user_session", None)
+        if user_session is not None:
+            try:
+                user_session.logout()
+            except Exception:
+                pass
+        return self.check_health()
+
+    def stk_config(self) -> tuple[dict[str, Any], RawCapture | None]:
+        """Fetch stk config flags (config/stk/config.xml; read-only)."""
+        result, caps = self._call(lambda: self._client.config_stk.config())
+        return result, self._last_capture(caps, "stk/config.xml")
+
+    def stk_enter_main_menu(self) -> tuple[dict[str, Any], RawCapture | None]:
+        """Enter the STK main menu once and return the proactive command.
+
+        Payload mirrors the modem's own stk.js initial main request
+        (CmdType 0 / CmdIndex 0 / Result 15). No selection or input is
+        ever sent back — the session is left to time out (Phase 1 spike).
+        """
+        payload = OrderedDict(
+            [
+                ("CmdType", 0),
+                ("CmdIndex", 0),
+                ("Result", 15),
+                ("DataType", 0),
+                ("Data", 0),
+                ("MenuLevel", 0),
+                ("PageIndex", 0),
+                ("ReadCount", 10),
+                ("IsJumpPage", 0),
+            ]
+        )
+        result, caps = self._call(
+            lambda: self._connection.post_get("stk/stk-get-main", payload)
+        )
+        return result, self._last_capture(caps, "stk/stk-get-main")

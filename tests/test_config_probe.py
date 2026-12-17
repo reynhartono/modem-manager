@@ -1,0 +1,128 @@
+"""Config loader + probe-entrypoint tests (no network, no real secrets)."""
+
+from __future__ import annotations
+
+import json
+
+from modem_manager import probe
+from modem_manager.config import load_config, load_env_file, resolve_instances
+
+
+def test_load_env_file_parsing(tmp_path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\n"
+        "API_TOKEN=tok123\n"
+        'MODEM_1_PASSWORD="p@ss word"\n'
+        "\n"
+        "MODEM_1_USERNAME=admin\n",
+        encoding="utf-8",
+    )
+    env = load_env_file(env_file)
+    assert env == {
+        "API_TOKEN": "tok123",
+        "MODEM_1_PASSWORD": "p@ss word",
+        "MODEM_1_USERNAME": "admin",
+    }
+
+
+def test_resolve_instances_and_repr_redaction() -> None:
+    data = {
+        "modems": [
+            {
+                "id": "modem-1",
+                "brand": "huawei",
+                "url_env": "MODEM_1_URL",
+                "username_env": "MODEM_1_USERNAME",
+                "password_env": "MODEM_1_PASSWORD",
+                "enabled": True,
+            }
+        ]
+    }
+    env = {
+        "MODEM_1_URL": "http://modem.example",
+        "MODEM_1_USERNAME": "admin",
+        "MODEM_1_PASSWORD": "fake-secret-value",
+    }
+    instances = resolve_instances(data, env)
+    assert instances[0].url == "http://modem.example"
+    assert "fake-secret-value" not in repr(instances[0])
+    assert "***" in repr(instances[0])
+
+
+def test_missing_env_var_names_key_not_value() -> None:
+    data = {
+        "modems": [
+            {
+                "id": "modem-1",
+                "brand": "huawei",
+                "url_env": "MODEM_1_URL",
+                "password_env": "MODEM_1_PASSWORD",
+            }
+        ]
+    }
+    env = {"MODEM_1_URL": "http://modem.example"}
+    try:
+        resolve_instances(data, env)
+    except ValueError as exc:
+        message = str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected ValueError")
+    assert "MODEM_1_PASSWORD" in message
+    assert "modem-1" in message
+    assert "modem.example" not in message
+
+
+def test_load_config_roundtrip(tmp_path) -> None:
+    (tmp_path / ".env").write_text(
+        "MODEM_1_URL=http://modem.example\nMODEM_1_PASSWORD=fake\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "config.yaml").write_text(
+        "modems:\n"
+        "  - id: modem-1\n"
+        "    brand: huawei\n"
+        "    url_env: MODEM_1_URL\n"
+        "    password_env: MODEM_1_PASSWORD\n",
+        encoding="utf-8",
+    )
+    instances, _env = load_config(tmp_path / "config.yaml", tmp_path / ".env")
+    assert instances[0].id == "modem-1"
+    assert instances[0].username is None
+    assert instances[0].enabled is True
+
+
+def test_probe_missing_files_exit2(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    code = probe.main([])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert out["status"] == "config_missing"
+
+
+def test_probe_unreachable_sanitized(tmp_path, capsys) -> None:
+    (tmp_path / ".env").write_text(
+        "MODEM_1_URL=http://127.0.0.1:9\n"
+        "MODEM_1_USERNAME=admin\n"
+        "MODEM_1_PASSWORD=fake-secret-value\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "config.yaml").write_text(
+        "modems:\n"
+        "  - id: modem-1\n"
+        "    brand: huawei\n"
+        "    url_env: MODEM_1_URL\n"
+        "    username_env: MODEM_1_USERNAME\n"
+        "    password_env: MODEM_1_PASSWORD\n"
+        "    enabled: true\n",
+        encoding="utf-8",
+    )
+    code = probe.main(
+        ["--env", str(tmp_path / ".env"), "--config", str(tmp_path / "config.yaml")]
+    )
+    out_text = capsys.readouterr().out
+    assert code in (3, 4, 5)
+    assert "fake-secret-value" not in out_text
+    assert json.loads(out_text)["status"] in (
+        "auth_failed", "error", "session_expired",
+    )
