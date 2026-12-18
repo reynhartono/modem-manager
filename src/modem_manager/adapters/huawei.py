@@ -372,29 +372,61 @@ class HuaweiAdapter(ModemAdapter):
         return {k: v for k, v in state.items() if v is not None}
 
     def get_phonebook(self) -> list[dict[str, Any]]:
-        entries: list[dict[str, Any]] = []
-        page = 1
-        while page <= 100:  # safety bound; Count stops us normally
-            data, _caps = self._call(
-                lambda page=page: self._client.pb.get_pb_list(page=page, read_count=50)
-            )
-            lowered = _lower_dict(data or {})
-            items = lowered.get("phonebooks") or []
-            if isinstance(items, dict):
-                items = [items]
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                low = _lower_dict(item)
-                number = _pick(low, ("number", "phone", "phonenumber", "num"))
-                name = _pick(low, ("name", "nickname", "displayname"))
-                if number:
-                    entries.append({"number": str(number), "name": str(name or "")})
-            count = _as_int(_pick(lowered, ("count",)))
-            if not items or (count is not None and len(entries) >= count):
-                break
-            page += 1
-        return entries
+        by_number: dict[str, str] = {}
+        for save_type in (0, 1):  # SIM storage, then modem-local storage
+            page = 1
+            while page <= 100:  # safety bound; Count stops us normally
+                data, _caps = self._call(
+                    lambda page=page, save_type=save_type: self._client.pb.get_pb_list(
+                        page=page, read_count=50, save_type=save_type
+                    )
+                )
+                lowered = _lower_dict(data or {})
+                raw_items = lowered.get("phonebooks")
+                if isinstance(raw_items, dict):
+                    inner = {str(k).lower(): v for k, v in raw_items.items()}
+                    raw_items = inner.get("phonebook") or []
+                if isinstance(raw_items, list):
+                    items = raw_items
+                elif raw_items:
+                    items = [raw_items]
+                else:
+                    items = []
+                seen_this_page = 0
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    low = _lower_dict(item)
+                    fields: dict[str, Any] = {}
+                    raw_fields = low.get("field") or []
+                    if isinstance(raw_fields, dict):
+                        raw_fields = [raw_fields]
+                    for f in raw_fields:
+                        if isinstance(f, dict):
+                            flow = _lower_dict(f)
+                            fname = flow.get("name")
+                            if fname:
+                                fields[str(fname).lower()] = flow.get("value")
+                    number = (
+                        fields.get("mobilephone") or fields.get("homephone")
+                        or fields.get("workphone")
+                        or _pick(low, ("number", "phone", "phonenumber", "num", "mobilephone"))
+                    )
+                    name = fields.get("formattedname") or _pick(
+                        low, ("name", "nickname", "displayname")
+                    )
+                    if number:
+                        key = str(number)
+                        if key not in by_number or (name and not by_number[key]):
+                            by_number[key] = str(name or "")
+                        seen_this_page += 1
+                count = _as_int(_pick(lowered, ("count",)))
+                if not items or seen_this_page == 0 or (
+                    count is not None and page * 50 >= count
+                ):
+                    break
+                page += 1
+        return [{"number": n, "name": nm} for n, nm in by_number.items()]
 
     def get_traffic(self) -> TrafficStat:
         totals, total_caps = self._call(

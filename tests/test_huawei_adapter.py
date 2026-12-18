@@ -75,7 +75,19 @@ class StubDevice:
 
 class StubPb:
     def get_pb_list(self, page=1, key_word="", group_id=0, read_count=50, save_type=0, sort_type=1, ascending=1):
-        return {"Count": "2", "Phonebooks": [{"Name": "Bob", "Number": "+15550001001"}, {"Name": "Cid", "Number": "+15550001002"}]}
+        if save_type == 0:
+            return {"Count": "0", "Phonebooks": None}
+        return {"Count": "2", "Phonebooks": {"Phonebook": [
+            {"Index": "1", "GroupID": "0", "Field": [
+                {"Name": "FormattedName", "Value": "Bob"},
+                {"Name": "MobilePhone", "Value": "+15550001001"},
+                {"Name": "HomePhone", "Value": None},
+            ]},
+            {"Index": "2", "GroupID": "0", "Field": [
+                {"Name": "FormattedName", "Value": "Cid"},
+                {"Name": "MobilePhone", "Value": "+15550001002"},
+            ]},
+        ]}}
 
 
 class StubNet:
