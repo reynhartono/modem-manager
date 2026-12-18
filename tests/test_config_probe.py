@@ -134,3 +134,28 @@ def test_probe_unreachable_sanitized(tmp_path, capsys) -> None:
     assert json.loads(out_text)["status"] in (
         "auth_failed", "error", "session_expired",
     )
+
+
+def test_parse_poll_settings_includes_spacing_and_timeouts() -> None:
+    from modem_manager.config import parse_poll_settings
+
+    data = {
+        "poll": {
+            "send_spacing_seconds": 9,
+            "ussd_timeout_seconds": 30,
+            "stk_session_timeout_seconds": 45,
+            "unknown_key": 1,
+        }
+    }
+    assert parse_poll_settings(data) == {
+        "send_spacing_seconds": 9,
+        "ussd_timeout_seconds": 30,
+        "stk_session_timeout_seconds": 45,
+    }
+
+
+def test_parse_api_settings_ignores_spacing() -> None:
+    from modem_manager.config import parse_api_settings
+
+    data = {"api": {"host": "127.0.0.1", "send_rate_spacing_seconds": 9}}
+    assert parse_api_settings(data) == {"host": "127.0.0.1"}

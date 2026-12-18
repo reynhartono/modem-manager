@@ -6,6 +6,11 @@ poll:
   sms_seconds: 60        # sms-count check cadence
   status_seconds: 60     # signal/status/traffic cadence
   full_sync_seconds: 300 # full inbox+outbox reconciliation cadence
+  page_size: 50          # modem sms-list page size
+  signal_retention_days: 30  # prune signal samples older than this (0 = keep)
+  send_spacing_seconds: 5    # min gap between modem sends
+  ussd_timeout_seconds: 120  # max wait for a carrier USSD response
+  stk_session_timeout_seconds: 120  # idle stateful STK session expiry
 
 archive:
   mark_read_after_archive: false   # default: leave modem copy unread state alone
@@ -15,7 +20,6 @@ api:
   host: 0.0.0.0
   port: 8090
   token_env: API_TOKEN     # Bearer token; required
-  send_rate_spacing_seconds: 5  # min gap between modem sends
 
 modems:
   - id: modem-1

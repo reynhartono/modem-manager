@@ -122,7 +122,7 @@ operations (send SMS, USSD, delete modem copy) are **commands queued to the
 poller**, executed serially on the adapter thread — adapters are never
 called from request handlers. This guarantees: one login session, no
 interleaved XML/token state, USSD dialogs never overlap polls on the same
-modem. Send rate-spacing (`send_rate_spacing_seconds`) is enforced in the
+modem. Send rate-spacing (`poll.send_spacing_seconds`) is enforced in the
 poller queue.
 
 ## Brand matrix (target adapters)
