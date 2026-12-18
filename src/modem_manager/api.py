@@ -288,8 +288,11 @@ def create_app(
         phone = payload.get("phone")
         if not isinstance(instance, str) or not instance or not isinstance(phone, str) or not phone:
             return _error(422, "validation", "invalid request fields: instance, phone")
-        updated = store.mark_conversation_read(instance, phone)
-        return {"instance": instance, "phone": phone, "updated": updated}
+        up_to = payload.get("up_to_message_id")
+        if up_to is not None and (not isinstance(up_to, int) or isinstance(up_to, bool) or up_to < 0):
+            return _error(422, "validation", "invalid request fields: up_to_message_id")
+        updated = store.mark_conversation_read(instance, phone, up_to)
+        return {"instance": instance, "phone": phone, "updated": updated, "up_to_message_id": up_to}
 
     @app.get("/messages/contacts")
     def message_contacts(

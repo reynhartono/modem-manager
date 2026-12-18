@@ -113,6 +113,20 @@ def test_list_order_second_sort_is_modem_date(tmp_path) -> None:
     store.close()
 
 
+def test_mark_conversation_read_up_to_excludes_newer_arrivals(tmp_path) -> None:
+    store = Store(tmp_path / "a.db")
+    id1, _ = store.upsert_message(
+        "modem-1", make_message(phone="+155****7777", content="old")
+    )
+    id2, _ = store.upsert_message(
+        "modem-1", make_message(phone="+155****7777", content="new")
+    )
+    assert store.mark_conversation_read("modem-1", "+155****7777", up_to_message_id=id1) == 1
+    assert store.get_message(id1)["user_read_at"] is not None
+    assert store.get_message(id2)["user_read_at"] is None
+    assert store.conversations_unread_total(instance_id="modem-1") == 1
+
+
 def test_batch_id_not_restamped_on_reseen(tmp_path) -> None:
     store = Store(tmp_path / "a.db")
     b1 = store.start_batch("modem-1", "count-sync")

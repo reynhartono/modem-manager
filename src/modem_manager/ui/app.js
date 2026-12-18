@@ -370,7 +370,8 @@ async function refreshUnreadBadge() {
   } catch (_) { /* keep the current badge */ }
 }
 
-async function markThreadRead(instance, phone) {
+let threadReadUpTo = null; // watermark: newest message id when the active thread was first opened
+async function markThreadRead(instance, phone, upToMessageId) {
   const btn = convRow(instance, phone);
   const badgeEl = btn ? btn.querySelector(".unread") : null;
   const prevUnread = badgeEl ? Number(badgeEl.textContent || 0) : 0;
@@ -381,7 +382,9 @@ async function markThreadRead(instance, phone) {
     adjustBadge(-prevUnread);
   }
   try {
-    await api("/conversations/read", { method: "POST", body: JSON.stringify({ instance, phone }) });
+    const body = { instance, phone };
+    if (upToMessageId != null) body.up_to_message_id = upToMessageId;
+    await api("/conversations/read", { method: "POST", body: JSON.stringify(body) });
     const q = new URLSearchParams({ instance, phone, limit: "1" });
     const data = await api(`/conversations?${q}`);
     const server = (data.conversations || [])[0];
@@ -396,6 +399,7 @@ async function markThreadRead(instance, phone) {
 
 async function openThread(instance, phone) {
   drafts[composeKey()] = $("compose-text").value;
+  const switching = !activeThread || activeThread.instance !== instance || activeThread.phone !== phone;
   activeThread = { instance, phone };
   document.querySelectorAll(".conv").forEach((el) => {
     el.classList.toggle("active", el.dataset.key === `${instance}|${phone}`);
@@ -411,12 +415,19 @@ async function openThread(instance, phone) {
   $("compose-text").style.height = "auto";
   $("compose-text").dispatchEvent(new Event("input"));
   try { await loadThreadPage(true); } catch (err) { toast(err.message); }
-  markThreadRead(instance, phone);
+  if (switching) {
+    // Read watermark: newest message loaded at first open. Arrivals after
+    // this (even if a same-thread reload/re-click shows them) stay unread
+    // until the user leaves and re-opens the conversation.
+    threadReadUpTo = threadMsgs.length ? threadMsgs[threadMsgs.length - 1].id : null;
+  }
+  markThreadRead(instance, phone, threadReadUpTo);
 }
 
 function startNewMessage() {
   drafts[composeKey()] = $("compose-text").value;
   activeThread = null;
+  threadReadUpTo = null;
   selectedMsg = null;
   threadMsgs = []; threadOffset = 0; threadTotal = 0;
   document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));

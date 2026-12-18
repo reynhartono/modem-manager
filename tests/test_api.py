@@ -181,6 +181,36 @@ def test_conversation_read_overlay(env) -> None:
     assert msgs and all(m["read"] and not m["modem_read"] for m in msgs)
 
 
+def test_conversation_read_up_to_message_id(env) -> None:
+    store, _fake, _poller, client = env
+    store.upsert_message(
+        "modem-1",
+        _msg("49998", "inbox", "+155****2222", "first", "2026-01-01 00:00:00", None, False),
+    )
+    first_id = client.get(
+        "/messages", params={"instance": "modem-1", "phone": "+155****2222"}, headers=AUTH
+    ).json()["messages"][0]["id"]
+    store.upsert_message(
+        "modem-1",
+        _msg("49997", "inbox", "+155****2222", "second arrived later", "2026-01-02 00:00:00", None, False),
+    )
+    res = client.post(
+        "/conversations/read",
+        json={"instance": "modem-1", "phone": "+155****2222", "up_to_message_id": first_id},
+        headers=AUTH,
+    )
+    assert res.status_code == 200 and res.json()["updated"] == 1
+    msgs = {
+        m["id"]: m
+        for m in client.get(
+            "/messages", params={"instance": "modem-1", "phone": "+155****2222"}, headers=AUTH
+        ).json()["messages"]
+    }
+    assert msgs[first_id]["read"] is True
+    newer = next(m for mid, m in msgs.items() if mid != first_id)
+    assert newer["read"] is False
+
+
 def test_health_reports_down_when_poll_stale(tmp_path) -> None:
     store = Store(tmp_path / "h.db")
     poller = ModemPoller(store, FakeAdapter("modem-1"), PollSettings())

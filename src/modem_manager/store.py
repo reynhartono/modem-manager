@@ -1190,18 +1190,25 @@ class Store:
                 ).fetchone()
         return int(row["n"])
 
-    def mark_conversation_read(self, instance_id: str, phone: str) -> int:
-        """Set the our-UI read overlay for a whole conversation.
+    def mark_conversation_read(
+        self, instance_id: str, phone: str, up_to_message_id: int | None = None
+    ) -> int:
+        """Set the our-UI read overlay for a conversation.
 
         Effective read = user_read_at IS NOT NULL OR read=1 (modem flag).
         Sync upserts refresh the modem flag but never clear user_read_at,
         and the overlay survives the modem copy being deleted.
+
+        ``up_to_message_id`` bounds the mark to rows with ``id`` <= it, so a
+        message that arrived after the thread was opened stays unread until
+        the conversation is re-opened.
         """
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE messages SET user_read_at=? "
-                "WHERE instance_id=? AND phone=? AND user_read_at IS NULL",
-                (_now(), instance_id, phone),
+                "WHERE instance_id=? AND phone=? AND user_read_at IS NULL "
+                "AND (? IS NULL OR id <= ?)",
+                (_now(), instance_id, phone, up_to_message_id, up_to_message_id),
             )
             self._conn.commit()
             return int(cur.rowcount)

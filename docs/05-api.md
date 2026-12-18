@@ -38,7 +38,9 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
   across all matching conversations) for badges.
   `unread` is the *effective* count: modem-unread minus rows carrying the
   our-UI overlay (`user_read_at`). `POST /conversations/read`
-  `{instance, phone}` sets that overlay for a whole conversation; message
+  `{instance, phone, up_to_message_id?}` sets that overlay (bounded to
+  `id <= up_to_message_id` when given, so arrivals after a thread was
+  opened stay unread until the conversation is re-opened); message
   objects expose `read` (effective), `modem_read` (modem flag), and
   `read_at` (overlay timestamp).
 
