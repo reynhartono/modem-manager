@@ -52,12 +52,13 @@
           <div class="pane-head"><h2>Conversations</h2><span class="muted tiny" id="conv-count"></span></div>
           <div class="filter-row">
             <select id="conv-filter-instance" aria-label="Filter by modem"></select>
+            <button id="msg-refresh" class="icon-btn" type="button" title="Refresh now (poll modem)" aria-label="Refresh now (poll modem)"><i data-lucide="refresh-cw"></i></button>
           </div>
           <input id="msg-search" type="search" placeholder="Search number or text…">
           <div id="conv-list"></div>
         </div>
         <div class="thread-pane">
-          <div id="thread-head" class="thread-head muted">Nothing selected</div>
+          <div id="thread-head" class="thread-head muted"><span id="thread-head-text">Nothing selected</span><button id="thread-close" class="icon-btn" type="button" title="Close conversation" aria-label="Close conversation" hidden><i data-lucide="x"></i></button></div>
           <div id="thread-body" class="thread-body"></div>
           <div id="msg-detail" class="detail" hidden>
             <button type="button" class="btn ghost detail-close" id="detail-close" title="Close" aria-label="Close details">×</button>

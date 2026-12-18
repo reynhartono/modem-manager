@@ -298,6 +298,8 @@ class ModemPoller:
             if ctype == "stk_session_action":
                 return self._cmd_stk_session_action(cmd, payload)
             return self._cmd_stk_session_end(cmd, payload)
+        if ctype == "poll_now":
+            return self._cmd_poll_now(cmd)
         if ctype == "cleanup_modem_copies":
             if not caps.supports_delete:
                 raise NotSupportedError("adapter cannot delete messages")
@@ -678,6 +680,16 @@ class ModemPoller:
             self._stk_session_save(
                 session_id, state, status="expired", finished=True
             )
+
+    def _cmd_poll_now(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """Force an immediate status + sms-check + full sync (UI refresh)."""
+        summary: dict[str, Any] = {}
+        self.poll_status_once()
+        summary["status"] = "ok"
+        summary["sms_check"] = self.sms_check_once()
+        summary["health"] = self.poll_health_once()
+        summary["full_sync"] = self.full_sync_once()
+        return summary
 
     def _cleanup_modem_indexes(self, indexes: list[str]) -> int:
         """Delete modem copies of already-archived messages (opt-in).

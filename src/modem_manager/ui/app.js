@@ -404,8 +404,9 @@ async function openThread(instance, phone) {
   document.querySelectorAll(".conv").forEach((el) => {
     el.classList.toggle("active", el.dataset.key === `${instance}|${phone}`);
   });
-  $("thread-head").textContent = `${phone} · via ${instance}`;
+  $("thread-head-text").textContent = `${phone} · via ${instance}`;
   $("thread-head").classList.remove("muted");
+  $("thread-close").hidden = false;
   const to = $("compose-to");
   to.value = phone;
   const sel = $("compose-instance");
@@ -424,6 +425,25 @@ async function openThread(instance, phone) {
   markThreadRead(instance, phone, threadReadUpTo);
 }
 
+function closeThread() {
+  drafts[composeKey()] = $("compose-text").value;
+  activeThread = null;
+  threadReadUpTo = null;
+  selectedMsg = null;
+  threadMsgs = []; threadOffset = 0; threadTotal = 0;
+  hideDetail();
+  document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));
+  $("thread-head-text").textContent = "Nothing selected";
+  $("thread-head").classList.add("muted");
+  $("thread-close").hidden = true;
+  $("thread-body").innerHTML = `<p class="muted">Nothing selected</p>`;
+  $("compose-form").classList.remove("reply-mode");
+  $("compose-to").value = "";
+  $("compose-text").value = "";
+  $("compose-text").style.height = "auto";
+  $("compose-text").dispatchEvent(new Event("input"));
+}
+
 function startNewMessage() {
   drafts[composeKey()] = $("compose-text").value;
   activeThread = null;
@@ -431,7 +451,8 @@ function startNewMessage() {
   selectedMsg = null;
   threadMsgs = []; threadOffset = 0; threadTotal = 0;
   document.querySelectorAll(".conv").forEach((el) => el.classList.remove("active"));
-  $("thread-head").textContent = "New message";
+  $("thread-head-text").textContent = "New message";
+  $("thread-close").hidden = true;
   $("thread-body").innerHTML = `<p class="muted">Pick a modem and enter a number.</p>`;
   hideDetail();
   const to = $("compose-to");
@@ -678,7 +699,10 @@ async function switchTab(name) {
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${name}`; });
   if (name === "dashboard") await loadDashboard();
   if (name === "status") await loadStatus();
-  if (name === "messages" && !convLoaded) await loadConversations(true);
+  if (name === "messages") {
+    await loadConversations(true);
+    if (activeThread) await loadThreadPage(true);
+  }
   if (name === "stk" && !stkSessionResumed) {
     stkSessionResumed = true;
     resumeStkSession();
@@ -735,6 +759,22 @@ function wireEvents() {
   });
   $("conv-new").onclick = startNewMessage;
   $("detail-close").onclick = () => hideDetail();
+  $("thread-close").onclick = () => closeThread();
+  $("msg-refresh").onclick = async () => {
+    const btn = $("msg-refresh");
+    btn.disabled = true;
+    btn.classList.add("spinning");
+    try {
+      const res = await api("/modems/poll-now", { method: "POST", body: "{}" });
+      for (const c of res.commands || []) await pollCommand(c.command_id, "Poll");
+    } catch (err) { toast(err.message); }
+    try {
+      await loadConversations(true);
+      if (activeThread) await loadThreadPage(true);
+    } catch (err) { toast(err.message); }
+    btn.disabled = false;
+    btn.classList.remove("spinning");
+  };
   $("conv-filter-instance").onchange = async (e) => {
     convFilterInstance = e.target.value;
     try { await loadConversations(true); } catch (err) { toast(err.message); }

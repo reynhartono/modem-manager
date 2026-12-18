@@ -211,6 +211,17 @@ def test_conversation_read_up_to_message_id(env) -> None:
     assert newer["read"] is False
 
 
+def test_poll_now_endpoint(env) -> None:
+    _store, _fake, poller, client = env
+    res = client.post("/modems/poll-now", headers=AUTH)
+    assert res.status_code == 200
+    commands = res.json()["commands"]
+    assert commands and commands[0]["instance_id"] == "modem-1"
+    poller.process_commands_once()
+    cmd = client.get(f"/commands/{commands[0]['command_id']}", headers=AUTH).json()
+    assert cmd["status"] == "success"
+
+
 def test_health_reports_down_when_poll_stale(tmp_path) -> None:
     store = Store(tmp_path / "h.db")
     poller = ModemPoller(store, FakeAdapter("modem-1"), PollSettings())

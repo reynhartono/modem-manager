@@ -58,6 +58,9 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
 - `POST /messages/{id}/delete-modem-copy` — deletes the **modem** copy only;
   archive row remains (`present_on_modem=false`). Explicit by design; there
   is no archive-delete endpoint in v1.
+- `POST /modems/poll-now` — enqueues an immediate status + sms-check +
+  full sync on every enabled poller (`{commands: [{instance_id,
+  command_id}]}`); the Messages refresh button uses this.
 - `POST /modems/{instance}/cleanup` — retroactive sweep: deletes the modem
   copy of every archived message still present on that modem (`202
   {command_id}`; result carries `deleted`/`attempted`). Archive rows are

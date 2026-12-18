@@ -40,6 +40,20 @@ def test_sms_send_executes_and_archives_sent(env) -> None:
     assert rows[0]["phone"] == "+15550001001"
 
 
+def test_poll_now_command_syncs(env) -> None:
+    from fake_adapter import _msg
+
+    poller, store, fake = env
+    fake._boxes["inbox"].append(
+        _msg("40010", "inbox", "+155****3333", "poll now probe", "2026-01-03 00:00:00", None, False)
+    )
+    cmd_id = enqueue(store, "poll_now", {})
+    assert poller.process_commands_once() == 1
+    assert store.get_command(cmd_id)["status"] == "success"
+    total, _rows = store.list_messages(instance="modem-1", box="inbox", q="poll now probe")
+    assert total == 1
+
+
 def test_send_spacing_gates_second_send(env) -> None:
     poller, store, fake = env
     poller.settings.send_spacing_seconds = 60

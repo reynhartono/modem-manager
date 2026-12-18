@@ -340,6 +340,14 @@ def create_app(
             ),
         }
 
+    @app.post("/modems/poll-now")
+    def poll_now(_auth: bool = Depends(require_auth)) -> Any:
+        commands = []
+        for instance_id in pollers:
+            cmd_id, _created = store.enqueue_command(instance_id, "poll_now", {})
+            commands.append({"instance_id": instance_id, "command_id": cmd_id})
+        return {"commands": commands}
+
     @app.post("/modems/{instance_id}/cleanup")
     def cleanup_modem_copies(
         instance_id: str, _auth: bool = Depends(require_auth)
