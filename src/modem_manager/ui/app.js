@@ -490,6 +490,8 @@ function ussdLogLine(html, cls = "") {
 
 let ussdClosed = false;
 let pendingEchoes = [];
+let serverReplyCounted = 0;
+let ussdEchoRunId = null;
 let ussdSpinnerOn = false;
 function setUssdSpinner(on) {
   ussdSpinnerOn = on;
@@ -499,17 +501,25 @@ function setUssdSpinner(on) {
 
 async function pollUssdRun(runId) {
   clearTimeout(ussdTimer);
+  if (ussdEchoRunId !== runId) {
+    ussdEchoRunId = runId;
+    pendingEchoes = [];
+    serverReplyCounted = 0;
+  }
   const startedAt = Date.now();
   let sawRunning = false;
   let baseSteps = null;
   const tick = async () => {
     try {
       const run = await api(`/ussd/${runId}`);
-      // Drop optimistic echoes the server has now recorded as reply steps.
-      for (const s of run.steps || []) {
-        if (s.type !== "reply") continue;
-        const i = pendingEchoes.indexOf(s.text);
-        if (i >= 0) pendingEchoes.splice(i, 1);
+      // Drop optimistic echoes the server has now recorded, matched by
+      // count (FIFO), not text: re-sending the same reply text ("1" again)
+      // must not drop the new echo against an older identical reply step.
+      const replyCount = (run.steps || []).filter((s) => s.type === "reply").length;
+      const newReplies = replyCount - serverReplyCounted;
+      if (newReplies > 0) {
+        pendingEchoes.splice(0, Math.min(newReplies, pendingEchoes.length));
+        serverReplyCounted = replyCount;
       }
       const steps = run.steps || [];
       if (baseSteps === null) baseSteps = steps.length;
