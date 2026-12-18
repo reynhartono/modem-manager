@@ -930,11 +930,12 @@ class Store:
                 "SELECT first_seen_at, "
                 "CAST(strftime('%s', modem_date_raw) AS INTEGER) AS naive "
                 "FROM messages WHERE instance_id=? AND modem_date_epoch IS NULL "
+                "AND first_seen_at >= ? "
                 "AND modem_date_raw GLOB "
                 "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] "
                 "[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*' "
                 "ORDER BY first_seen_at DESC LIMIT ?",
-                (instance_id, limit),
+                (instance_id, _now() - 172800, limit),
             ).fetchall()
         return [int(r["first_seen_at"]) - int(r["naive"]) for r in rows if r["naive"] is not None]
 
