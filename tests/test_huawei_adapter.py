@@ -157,7 +157,7 @@ class StubSms:
 class StubClient:
     def __init__(self) -> None:
         self.device = StubDevice()
-        self.sntp = StubSntp()
+        self.s_ntp = StubSntp()
         self.pb = StubPb()
         self.net = StubNet()
         self.pin = StubPin()
@@ -203,10 +203,14 @@ def test_modem_clock_parsing() -> None:
 
     adapter, client, _conn = make_adapter()
     assert adapter.get_modem_clock() == {"epoch": 1797630000, "tz_offset_seconds": 25200}
-    client.sntp.settings = {"Time": "2026-01-03 07:00:00", "Timezone": "+07:00"}
+    client.s_ntp.settings = {"Time": "2026-01-03 07:00:00", "Timezone": "+07:00"}
     clock = adapter.get_modem_clock()
     assert clock["epoch"] == calendar.timegm((2026, 1, 3, 0, 0, 0, 0, 0, 0))
     assert clock["tz_offset_seconds"] == 25200
+    client.s_ntp.settings = {"Time": "20261219044557", "Timezone": "40"}
+    clock = adapter.get_modem_clock()
+    assert clock["epoch"] == calendar.timegm((2026, 12, 19, 4, 45, 57, 0, 0, 0))
+    assert clock["tz_offset_seconds"] is None  # firmware index code, not an offset
 
 
 def test_phonebook_parsing() -> None:

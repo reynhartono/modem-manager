@@ -16,6 +16,31 @@ def poller(tmp_path):
     return ModemPoller(store, fake, PollSettings(page_size=2)), store, fake
 
 
+def test_tz_offset_derived_from_recent_arrivals(poller) -> None:
+    import time
+    from datetime import datetime, timezone
+
+    from fake_adapter import _msg
+
+    poller, store, fake = poller
+    fake.modem_clock = {"epoch": int(time.time()), "tz_offset_seconds": None}
+    now = int(time.time())
+    wall = datetime.fromtimestamp(now - 120 + 25200, tz=timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    for i in range(3):
+        fake._boxes["inbox"].append(
+            _msg(f"4003{i}", "inbox", "+155****6666", f"derive probe {i}", wall, None, False)
+        )
+    poller.sync_box_once("inbox", full=True)
+    poller.poll_status_once(phonebook_force=True)
+    assert poller._tz_offset_seconds == 25200
+    assert store.get_device_state("modem-1")["clock_tz_source"] == "derived"
+    _total, rows = store.list_messages(instance="modem-1", box="inbox", q="derive probe")
+    assert len(rows) == 3
+    assert all(r["modem_date_epoch"] is not None for r in rows)
+
+
 def test_modem_clock_backfills_epochs(poller) -> None:
     import calendar
 

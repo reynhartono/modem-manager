@@ -144,6 +144,7 @@ def test_backfill_message_epochs(tmp_path) -> None:
     store = Store(tmp_path / "a.db")
     msg_id, _ = store.upsert_message("modem-1", make_message())
     assert store.get_message(msg_id)["modem_date_epoch"] is None
+    assert len(store.naive_epoch_deltas("modem-1")) == 1
     assert store.backfill_message_epochs("modem-1", 25200) == 1
     expected = calendar.timegm((2026, 7, 19, 1, 32, 37, 0, 0, 0)) - 25200
     assert store.get_message(msg_id)["modem_date_epoch"] == expected

@@ -125,6 +125,23 @@ class ModemPoller:
             self.store.store_capture(self.instance_id, info.raw_capture)
         return {"model": info.model, "firmware": info.firmware}
 
+    def _derive_tz_offset(self) -> int | None:
+        """Estimate modem wall-clock TZ offset from recent arrivals.
+
+        first_seen_at (true epoch) minus naive-as-UTC(modem_date_raw) is
+        approximately -tz_offset plus poll lag; snap the median to the
+        15-minute grid real timezones use, with a consistency spread guard.
+        """
+        deltas = self.store.naive_epoch_deltas(self.instance_id)
+        if len(deltas) < 3:
+            return None
+        ordered = sorted(deltas)
+        if ordered[-1] - ordered[0] > 7200:
+            return None
+        med = ordered[len(ordered) // 2]
+        tz = -int(round(med / 900.0)) * 900
+        return tz if abs(tz) <= 14 * 3600 else None
+
     def poll_status_once(self, phonebook_force: bool = False) -> None:
         signal = self.adapter.get_status()
         self.store.add_signal_sample(
@@ -161,11 +178,16 @@ class ModemPoller:
             except (ModemError, NotSupportedError):
                 clock = {}
             tz = clock.get("tz_offset_seconds")
+            tz_source = "sntp"
+            if not isinstance(tz, int):
+                tz = self._derive_tz_offset()
+                tz_source = "derived" if tz is not None else tz_source
             if isinstance(tz, int):
                 self._tz_offset_seconds = tz
                 merged = dict(self.store.get_device_state(self.instance_id) or device_state)
                 merged["clock_tz_offset_seconds"] = tz
                 merged["clock_epoch"] = clock.get("epoch")
+                merged["clock_tz_source"] = tz_source
                 merged["clock_checked_at"] = int(time.time())
                 self.store.set_device_state(self.instance_id, merged)
                 self.store.backfill_message_epochs(self.instance_id, tz)

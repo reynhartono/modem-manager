@@ -131,6 +131,8 @@ def _parse_tz_offset(value: Any) -> int | None:
     if value is None:
         return None
     s = str(value).strip()
+    if re.fullmatch(r"\d{1,3}", s) and int(s) > 14:
+        return None  # firmware timezone index code (e.g. "40"), not an offset
     m = re.search(r"(?:UTC|GMT)\s*([+-]?\d{1,2})(?::?(\d{2}))?", s, re.IGNORECASE)
     if m is None:
         m = re.fullmatch(r"([+-]?\d{1,2})(?::?(\d{2}))?", s)
@@ -151,6 +153,14 @@ def _parse_modem_epoch(value: Any, tz_seconds: int | None) -> int | None:
     if value is None:
         return None
     s = str(value).strip()
+    if re.fullmatch(r"\d{12,14}", s):  # compact wall time YYYYMMDDHHMM[SS]
+        for fmt in ("%Y%m%d%H%M%S", "%Y%m%d%H%M"):
+            try:
+                dt = datetime.strptime(s, fmt)
+            except ValueError:
+                continue
+            naive = calendar.timegm(dt.timetuple())
+            return naive - tz_seconds if tz_seconds is not None else naive
     if re.fullmatch(r"\d{9,}", s):
         v = int(s)
         return v // 1000 if v > 10**12 else v
@@ -412,7 +422,7 @@ class HuaweiAdapter(ModemAdapter):
 
     def get_modem_clock(self) -> dict[str, Any]:
         try:
-            data, _caps = self._call(lambda: self._client.sntp.get_settings())
+            data, _caps = self._call(lambda: self._client.s_ntp.get_settings())
         except ModemError:
             return {"epoch": None, "tz_offset_seconds": None}
         lowered = _lower_dict(data or {})

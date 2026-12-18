@@ -923,6 +923,21 @@ class Store:
             self._conn.commit()
         return len(entries)
 
+    def naive_epoch_deltas(self, instance_id: str, limit: int = 25) -> list[int]:
+        """first_seen_at - naive-as-UTC(modem_date_raw) for recent epoch-less rows."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT first_seen_at, "
+                "CAST(strftime('%s', modem_date_raw) AS INTEGER) AS naive "
+                "FROM messages WHERE instance_id=? AND modem_date_epoch IS NULL "
+                "AND modem_date_raw GLOB "
+                "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] "
+                "[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*' "
+                "ORDER BY first_seen_at DESC LIMIT ?",
+                (instance_id, limit),
+            ).fetchall()
+        return [int(r["first_seen_at"]) - int(r["naive"]) for r in rows if r["naive"] is not None]
+
     def backfill_message_epochs(self, instance_id: str, tz_offset_seconds: int) -> int:
         """Fill modem_date_epoch for ISO-like naive modem dates (true epoch).
 
