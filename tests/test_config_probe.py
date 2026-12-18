@@ -8,11 +8,13 @@ from modem_manager import probe
 from modem_manager.config import load_config, load_env_file, resolve_instances
 
 
-def test_resolve_instances_number_env_optional() -> None:
-    entry = {"id": "modem-1", "brand": "huawei", "url_env": "U", "number_env": "NUM"}
-    with_number = resolve_instances({"modems": [entry]}, {"U": "http://x", "NUM": "+15550009999"})[0]
-    assert with_number.number == "+15550009999"
-    without = resolve_instances({"modems": [entry]}, {"U": "http://x"})[0]
+def test_resolve_instances_number_literal_optional() -> None:
+    entry = {"id": "modem-1", "brand": "huawei", "url_env": "U", "number": "+155****9999"}
+    with_number = resolve_instances({"modems": [entry]}, {"U": "http://x"})[0]
+    assert with_number.number == "+155****9999"
+    without = resolve_instances(
+        {"modems": [{"id": "modem-1", "brand": "huawei", "url_env": "U"}]}, {"U": "http://x"}
+    )[0]
     assert without.number is None
 
 

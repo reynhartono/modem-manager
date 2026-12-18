@@ -21,7 +21,7 @@ class InstanceConfig:
     url: str
     username: str | None
     password: str | None
-    number: str | None = None  # SIM MSISDN for display (optional, via number_env)
+    number: str | None = None  # SIM MSISDN for display (optional, literal config)
     enabled: bool = True
 
     def __repr__(self) -> str:
@@ -84,11 +84,7 @@ def resolve_instances(
                 url=need("url_env"),
                 username=need("username_env") if "username_env" in entry else None,
                 password=need("password_env") if "password_env" in entry else None,
-                number=(
-                    env.get(str(entry["number_env"])) or None
-                    if "number_env" in entry
-                    else (str(entry["number"]) if entry.get("number") else None)
-                ),
+                number=(str(entry["number"]) if entry.get("number") else None),
                 enabled=bool(entry.get("enabled", True)),
             )
         )

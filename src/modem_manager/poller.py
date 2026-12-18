@@ -85,7 +85,7 @@ class ModemPoller:
         self._last_counts: dict[str, int] = {}
         self._last_send_at = 0.0
         self.error_counts: dict[str, int] = {}
-        self.number: str | None = None  # optional SIM MSISDN for display (config number_env)
+        self.number: str | None = None  # optional SIM MSISDN for display (config `number`)
         self._batch_id: int | None = None  # message batch of the current cycle (lazy)
         self._stk_sessions: dict[int, dict[str, Any]] = {}  # live STK session states by id
         state = store.get_sync_state(self.instance_id)
