@@ -148,6 +148,23 @@ def render_metrics(
                         "Current throughput in bytes/s at last poll (live counters).",
                     )
 
+        device_state = store.get_device_state(instance_id) or {}
+        for metric, key, help_text in (
+            ("modem_simlock_enabled", "simlock_enable", "SIM lock enabled on modem (1/0)."),
+            ("modem_simlock_remain_times", "simlock_remain_times", "SIM lock attempts remaining."),
+            ("modem_sim_pin_attempts_remaining", "sim_pin_times", "SIM PIN attempts remaining."),
+            ("modem_sim_puk_attempts_remaining", "sim_puk_times", "SIM PUK attempts remaining."),
+            ("modem_sms_storage_full", "sms_storage_full", "Modem SMS storage full flag (1/0)."),
+        ):
+            if device_state.get(key) is not None:
+                r.add(metric, {"instance": instance_id}, device_state[key], "gauge", help_text)
+        if device_state.get("sim_state") is not None:
+            r.add(
+                "modem_sim_state_info",
+                {"instance": instance_id, "state": str(device_state["sim_state"])},
+                1, "gauge", "SIM state reported by modem.",
+            )
+
         if state.get("last_poll_at"):
             r.add(
                 "modem_poll_last_success_timestamp_seconds", base,

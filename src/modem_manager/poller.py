@@ -132,6 +132,12 @@ class ModemPoller:
         except NotSupportedError:
             return
         self.store.upsert_traffic(self.instance_id, traffic)
+        try:
+            device_state = self.adapter.get_device_state()
+        except (ModemError, NotSupportedError):
+            device_state = {}
+        if device_state:
+            self.store.set_device_state(self.instance_id, device_state)
 
     def _ensure_batch(self, source: str) -> int:
         """One message batch per poller cycle, spanning all boxes (docs/03)."""

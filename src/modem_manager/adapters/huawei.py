@@ -325,6 +325,34 @@ class HuaweiAdapter(ModemAdapter):
             status_capture=self._last_capture(status_caps, "monitoring/status"),
         )
 
+    def get_device_state(self) -> dict[str, Any]:
+        def _section(fn: Any) -> dict[str, Any]:
+            try:
+                data, _caps = self._call(fn)
+            except ModemError:
+                return {}
+            return _lower_dict(data or {})
+
+        def _str(d: dict[str, Any], key: str) -> str | None:
+            v = _pick(d, (key,))
+            return None if v is None else str(v)
+
+        pin = _section(lambda: self._client.pin.status())
+        lock = _section(lambda: self._client.pin.simlock())
+        notes = _section(lambda: self._client.monitoring.check_notifications())
+        state: dict[str, Any] = {
+            "sim_state": _str(pin, "simstate"),
+            "pin_opt_state": _str(pin, "pinoptstate"),
+            "sim_pin_times": _as_int(_pick(pin, ("simpintimes",))),
+            "sim_puk_times": _as_int(_pick(pin, ("simpuktimes",))),
+            "simlock_enable": _as_int(_pick(lock, ("simlockenable",))),
+            "simlock_remain_times": _as_int(_pick(lock, ("simlockremaintimes",))),
+            "sms_storage_full": _as_int(_pick(notes, ("smsstoragefull",))),
+            "unread_message": _as_int(_pick(notes, ("unreadmessage",))),
+            "online_update_status": _as_int(_pick(notes, ("onlineupdatestatus",))),
+        }
+        return {k: v for k, v in state.items() if v is not None}
+
     def get_traffic(self) -> TrafficStat:
         totals, total_caps = self._call(
             lambda: self._client.monitoring.traffic_statistics()

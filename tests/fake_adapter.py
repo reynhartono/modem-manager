@@ -92,6 +92,13 @@ class FakeAdapter(ModemAdapter):
     def get_sms_count(self, box: str) -> int:
         return len(self._boxes[_check_box(box)])
 
+    def get_device_state(self):
+        return dict(getattr(self, "device_state", {
+            "sim_state": "1", "sim_pin_times": 3, "sim_puk_times": 10,
+            "simlock_enable": 0, "simlock_remain_times": 0,
+            "sms_storage_full": 0, "unread_message": 0, "online_update_status": 0,
+        }))
+
     def get_traffic(self) -> TrafficStat:
         return TrafficStat(
             period_start="2026-12-01", up_bytes=100, down_bytes=200, total_bytes=300,

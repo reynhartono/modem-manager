@@ -220,6 +220,7 @@ def create_app(
                     "brand": poller.adapter.slug,
                     "model": info.get("model"),
                     "firmware": info.get("firmware"),
+                    "device_state": store.get_device_state(instance_id) or {},
                     "capabilities": asdict(poller.adapter.capabilities),
                     "up": up,
                     "last_poll_at": last_poll_at,

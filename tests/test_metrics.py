@@ -93,6 +93,24 @@ def test_live_traffic_metrics(tmp_path) -> None:
     assert 'modem_traffic_session_bytes{instance="modem-1",direction="up"} 100' in text
 
 
+def test_device_state_metrics(tmp_path) -> None:
+    from modem_manager.metrics import render_metrics
+
+    store = Store(tmp_path / "a.db")
+    fake = FakeAdapter("modem-1")
+    fake.device_state = {
+        "sim_state": "1", "sim_pin_times": 2, "sim_puk_times": 9,
+        "simlock_enable": 0, "simlock_remain_times": 0,
+        "sms_storage_full": 1, "unread_message": 0,
+    }
+    poller = ModemPoller(store, fake, PollSettings())
+    poller.poll_status_once()
+    assert store.get_device_state("modem-1")["sms_storage_full"] == 1
+    text = render_metrics(store, {"modem-1": poller})
+    assert 'modem_sms_storage_full{instance="modem-1"} 1' in text
+    assert 'modem_sim_state_info{instance="modem-1",state="1"} 1' in text
+
+
 def test_dashboard_json_valid() -> None:
     dashboard = json.loads(
         (ROOT / "dashboards" / "grafana" / "modem-manager.json").read_text()

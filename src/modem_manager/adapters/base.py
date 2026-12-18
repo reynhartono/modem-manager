@@ -174,6 +174,10 @@ class ModemAdapter(ABC):
     ) -> list[Message]:
         """One page of a box, newest first."""
 
+    def get_device_state(self) -> dict[str, Any]:
+        """Latest SIM/network/notification state snapshot (best-effort subset)."""
+        return {}
+
     def get_traffic(self) -> TrafficStat:
         """Cumulative counter snapshot. Default: unsupported."""
         raise NotSupportedError(f"adapter '{self.slug}' has no traffic counter")

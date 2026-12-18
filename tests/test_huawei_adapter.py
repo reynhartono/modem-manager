@@ -70,6 +70,14 @@ class StubDevice:
                 "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
 
 
+class StubPin:
+    def status(self):
+        return {"PinOptState": "0", "SimPinTimes": "3", "SimPukTimes": "10", "SimState": "1"}
+
+    def simlock(self):
+        return {"SimLockEnable": "0", "SimLockRemainTimes": "5"}
+
+
 class StubMonitoring:
     def status(self):
         return {"CurrentNetworkType": "19", "SignalIcon": "5"}
@@ -80,6 +88,9 @@ class StubMonitoring:
             "CurrentUpload": "10", "CurrentDownload": "20",
             "CurrentUploadRate": "3", "CurrentDownloadRate": "4",
         }
+
+    def check_notifications(self):
+        return {"OnlineUpdateStatus": "0", "SmsStorageFull": "1", "UnreadMessage": "2"}
 
     def month_statistics(self):
         return {"CurrentMonthUpload": "1000", "CurrentMonthDownload": "2000"}
@@ -107,6 +118,7 @@ class StubSms:
 class StubClient:
     def __init__(self) -> None:
         self.device = StubDevice()
+        self.pin = StubPin()
         self.monitoring = StubMonitoring()
         self.sms = StubSms()
 
@@ -142,6 +154,16 @@ def test_status_mapping() -> None:
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
     assert status.network_type == "19"
+
+
+def test_device_state_parsing() -> None:
+    adapter, _client, _conn = make_adapter()
+    state = adapter.get_device_state()
+    assert state["sim_state"] == "1"
+    assert state["sim_pin_times"] == 3
+    assert state["simlock_remain_times"] == 5
+    assert state["sms_storage_full"] == 1
+    assert state["unread_message"] == 2
 
 
 def test_traffic_mapping_prefers_month_counters() -> None:

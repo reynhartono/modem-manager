@@ -192,6 +192,12 @@ MIGRATIONS: list[str] = [
         updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS device_state (
+        instance_id TEXT PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS audit_events (
         id INTEGER PRIMARY KEY,
         ts INTEGER NOT NULL,
@@ -845,6 +851,37 @@ class Store:
                 "SELECT * FROM sync_state WHERE instance_id=?", (instance_id,)
             ).fetchone()
         return dict(row) if row else None
+
+    def set_device_state(
+        self, instance_id: str, state: dict[str, Any], ts: int | None = None
+    ) -> None:
+        """Latest adapter-reported device state snapshot (JSON), replaced per poll."""
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO device_state (instance_id, state_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(instance_id) DO UPDATE SET
+                    state_json=excluded.state_json,
+                    updated_at=excluded.updated_at
+                """,
+                (instance_id, json.dumps(state, sort_keys=True), ts or _now()),
+            )
+            self._conn.commit()
+
+    def get_device_state(self, instance_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT state_json FROM device_state WHERE instance_id=?",
+                (instance_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            loaded = json.loads(row["state_json"])
+        except (TypeError, ValueError):
+            return None
+        return loaded if isinstance(loaded, dict) else None
 
     def audit(
         self,
