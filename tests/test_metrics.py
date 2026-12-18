@@ -102,6 +102,8 @@ def test_device_state_metrics(tmp_path) -> None:
         "sim_state": "1", "sim_pin_times": 2, "sim_puk_times": 9,
         "simlock_enable": 0, "simlock_remain_times": 0,
         "sms_storage_full": 1, "unread_message": 0,
+        "carrier_full": "Test Carrier", "carrier_short": "TestC",
+        "plmn_numeric": "51010", "rat": "LTE", "reg_state": "1", "lte_band": "3",
     }
     poller = ModemPoller(store, fake, PollSettings())
     poller.poll_status_once()
@@ -109,6 +111,7 @@ def test_device_state_metrics(tmp_path) -> None:
     text = render_metrics(store, {"modem-1": poller})
     assert 'modem_sms_storage_full{instance="modem-1"} 1' in text
     assert 'modem_sim_state_info{instance="modem-1",state="1"} 1' in text
+    assert 'modem_network_info{instance="modem-1",carrier="Test Carrier",plmn="51010"' in text
 
 
 def test_dashboard_json_valid() -> None:

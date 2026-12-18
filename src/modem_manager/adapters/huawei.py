@@ -340,6 +340,10 @@ class HuaweiAdapter(ModemAdapter):
         pin = _section(lambda: self._client.pin.status())
         lock = _section(lambda: self._client.pin.simlock())
         notes = _section(lambda: self._client.monitoring.check_notifications())
+        plmn = _section(lambda: self._client.net.current_plmn())
+        netmode = _section(lambda: self._client.net.net_mode())
+        antenna = _section(lambda: self._client.device.antenna_status())
+        smscfg = _section(lambda: self._client.sms.config())
         state: dict[str, Any] = {
             "sim_state": _str(pin, "simstate"),
             "pin_opt_state": _str(pin, "pinoptstate"),
@@ -350,6 +354,20 @@ class HuaweiAdapter(ModemAdapter):
             "sms_storage_full": _as_int(_pick(notes, ("smsstoragefull",))),
             "unread_message": _as_int(_pick(notes, ("unreadmessage",))),
             "online_update_status": _as_int(_pick(notes, ("onlineupdatestatus",))),
+            "carrier_full": _str(plmn, "fullname"),
+            "carrier_short": _str(plmn, "shortname"),
+            "plmn_numeric": _str(plmn, "numeric"),
+            "rat": _str(plmn, "rat"),
+            "reg_state": _str(plmn, "state"),
+            "lte_band": _str(netmode, "lteband"),
+            "network_band": _str(netmode, "networkband"),
+            "network_mode": _str(netmode, "networkmode"),
+            "antenna1_status": _str(antenna, "antenna1_status"),
+            "antenna2_status": _str(antenna, "antenna2_status"),
+            "smsc": _str(smscfg, "sca"),
+            "sms_save_mode": _str(smscfg, "savemode"),
+            "sms_send_type": _str(smscfg, "sendtype"),
+            "sms_validity": _str(smscfg, "validity"),
         }
         return {k: v for k, v in state.items() if v is not None}
 

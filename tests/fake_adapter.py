@@ -97,6 +97,10 @@ class FakeAdapter(ModemAdapter):
             "sim_state": "1", "sim_pin_times": 3, "sim_puk_times": 10,
             "simlock_enable": 0, "simlock_remain_times": 0,
             "sms_storage_full": 0, "unread_message": 0, "online_update_status": 0,
+            "carrier_full": "Test Carrier", "carrier_short": "TestC",
+            "plmn_numeric": "51010", "rat": "LTE", "reg_state": "1",
+            "lte_band": "3", "network_band": "", "network_mode": "LTE",
+            "antenna1_status": "1", "antenna2_status": "1", "smsc": "+62000",
         }))
 
     def get_traffic(self) -> TrafficStat:

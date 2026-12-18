@@ -165,6 +165,20 @@ def render_metrics(
                 1, "gauge", "SIM state reported by modem.",
             )
 
+        if device_state.get("plmn_numeric") or device_state.get("carrier_short"):
+            r.add(
+                "modem_network_info",
+                {
+                    "instance": instance_id,
+                    "carrier": str(device_state.get("carrier_full") or device_state.get("carrier_short") or ""),
+                    "plmn": str(device_state.get("plmn_numeric") or ""),
+                    "rat": str(device_state.get("rat") or ""),
+                    "band": str(device_state.get("lte_band") or ""),
+                    "state": str(device_state.get("reg_state") or ""),
+                },
+                1, "gauge", "Serving network reported by modem (info metric).",
+            )
+
         if state.get("last_poll_at"):
             r.add(
                 "modem_poll_last_success_timestamp_seconds", base,

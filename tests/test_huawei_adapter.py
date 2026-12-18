@@ -59,6 +59,9 @@ class StubDevice:
     def __init__(self) -> None:
         self.raise_exc: Exception | None = None
 
+    def antenna_status(self):
+        return {"antenna1_status": "1", "antenna2_status": "0"}
+
     def basic_information(self):
         if self.raise_exc is not None:
             raise self.raise_exc
@@ -68,6 +71,14 @@ class StubDevice:
         # Firmware-shaped values (live-verified Phase 1): units, cell_id.
         return {"rsrp": "-82dBm", "rsrq": "-7dB", "sinr": "2dB",
                 "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
+
+
+class StubNet:
+    def current_plmn(self):
+        return {"FullName": "Test Carrier", "ShortName": "TestC", "Numeric": "51010", "Rat": "LTE", "State": "1"}
+
+    def net_mode(self):
+        return {"LTEBand": "3", "NetworkBand": "0", "NetworkMode": "LTE"}
 
 
 class StubPin:
@@ -102,6 +113,9 @@ class StubSms:
         self.sms_count_calls = 0
         self.on_list = None  # callback simulating the capture hook
 
+    def config(self):
+        return {"Sca": "+62000", "SaveMode": "0", "SendType": "1", "UseSReport": "1", "Validity": "167"}
+
     def sms_count(self):
         self.sms_count_calls += 1
         if self.sms_count_exc is not None and self.sms_count_calls == 1:
@@ -118,6 +132,7 @@ class StubSms:
 class StubClient:
     def __init__(self) -> None:
         self.device = StubDevice()
+        self.net = StubNet()
         self.pin = StubPin()
         self.monitoring = StubMonitoring()
         self.sms = StubSms()
@@ -164,6 +179,11 @@ def test_device_state_parsing() -> None:
     assert state["simlock_remain_times"] == 5
     assert state["sms_storage_full"] == 1
     assert state["unread_message"] == 2
+    assert state["carrier_full"] == "Test Carrier"
+    assert state["plmn_numeric"] == "51010"
+    assert state["lte_band"] == "3"
+    assert state["antenna1_status"] == "1"
+    assert state["smsc"] == "+62000"
 
 
 def test_traffic_mapping_prefers_month_counters() -> None:
