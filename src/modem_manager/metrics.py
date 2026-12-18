@@ -83,7 +83,9 @@ def render_metrics(
         poller = pollers[instance_id]
         base = {"instance": instance_id}
         state = store.get_sync_state(instance_id) or {}
-        up = 1 if state and int(state.get("consecutive_errors") or 0) == 0 else 0
+        last_poll_at = state.get("last_poll_at") if state else None
+        fresh = last_poll_at is not None and (time.time() - float(last_poll_at)) < 300
+        up = 1 if state and int(state.get("consecutive_errors") or 0) == 0 and fresh else 0
         r.add("modem_up", base, up, "gauge", "Whether the last poll cycle succeeded (1) or not (0).")
 
         signal = store.latest_signal(instance_id)

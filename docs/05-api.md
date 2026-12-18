@@ -56,6 +56,11 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
 - `POST /messages/{id}/delete-modem-copy` — deletes the **modem** copy only;
   archive row remains (`present_on_modem=false`). Explicit by design; there
   is no archive-delete endpoint in v1.
+- `POST /modems/{instance}/cleanup` — retroactive sweep: deletes the modem
+  copy of every archived message still present on that modem (`202
+  {command_id}`; result carries `deleted`/`attempted`). Archive rows are
+  never deleted. Going forward, `archive.modem_cleanup_after_archive: true`
+  deletes each modem copy right after a sync archives it.
 - `POST /stk/run` `{instance, script: [{action: "select", value: <index-or-text>},
   {action: "input", value: "<text>"}, {action: "back"}]}` → `202 {run_id}`.
   Executes one scripted SIM Toolkit traversal on the owning poller

@@ -46,12 +46,18 @@ Headers/cookies are **never** stored. Auth endpoints are never captured
 | `present_on_modem` | INTEGER 0/1 | Flips off when a sync no longer lists it |
 | `user_read_at` | INTEGER NULL | Our-UI read overlay; effective read = `user_read_at IS NOT NULL OR read=1`. Sync never clears it; survives modem deletion |
 | `first_seen_at`, `last_seen_at` | INTEGER | UTC epoch seconds (archive authority) |
-| `batch_id` | INTEGER FK NULL → `message_batches.id` | Message batch that last listed this row (see below) |
+| `batch_id` | INTEGER FK NULL → `message_batches.id` | Message batch that **first archived** this row; re-seen upserts never restamp (see below) |
+
+Modem copies are deleted only when cleanup is opted in
+(`archive.modem_cleanup_after_archive` in config, applied to messages a
+sync has just archived) or via the retroactive sweep endpoint; archive
+rows themselves are never deleted by sync or cleanup.
 
 `message_batches` (`id`, `instance_id`, `started_at`, `source`): one batch per
 poller cycle *that found at least one new message*, spanning all boxes synced
-in that cycle. Upserts in such a cycle stamp the row's `batch_id` (refreshed
-on re-seen; rows absent from a full sync keep their older batch). Cycles with
+in that cycle. Rows first archived in such a cycle carry its batch forever;
+re-seen upserts never restamp, so a survivor/redelivered old message can
+never jump into a newer batch. Cycles with
 nothing new register no batch and leave stamps unchanged — no empty batch
 rows. Pre-existing rows are backfilled
 once to a per-instance `legacy-backfill` batch. Batch ids are *not* derived

@@ -15,6 +15,7 @@ import argparse
 import json
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -63,6 +64,7 @@ class PollSettings:
     send_spacing_seconds: int = 5
     ussd_timeout_seconds: int = 120
     stk_session_timeout_seconds: int = 120
+    modem_cleanup_after_archive: bool = False
 
 
 class ModemPoller:
@@ -177,12 +179,15 @@ class ModemPoller:
             elif has_new:
                 batch_id = self._ensure_batch("full-sync" if full else "count-sync")
         seen_hashes: set[str] = set()
+        newly_created: list[str] = []
         for msg in fetched:
             _msg_id, created = self.store.upsert_message(
                 self.instance_id, msg, batch_id=batch_id
             )
             stats["seen"] += 1
             stats["created"] += 1 if created else 0
+            if created:
+                newly_created.append(str(msg.modem_index))
             if full:
                 seen_hashes.add(
                     content_hash(
@@ -190,6 +195,10 @@ class ModemPoller:
                         msg.modem_date_raw, msg.content,
                     )
                 )
+        if self.settings.modem_cleanup_after_archive and newly_created:
+            # Opt-in cleanup: the archive is already complete for these, so
+            # deleting the modem copies can never lose data.
+            stats["cleaned"] = self._cleanup_modem_indexes(newly_created)
         if full:
             stats["absent"] = self.store.mark_absent(
                 self.instance_id, box, seen_hashes
@@ -289,6 +298,10 @@ class ModemPoller:
             if ctype == "stk_session_action":
                 return self._cmd_stk_session_action(cmd, payload)
             return self._cmd_stk_session_end(cmd, payload)
+        if ctype == "cleanup_modem_copies":
+            if not caps.supports_delete:
+                raise NotSupportedError("adapter cannot delete messages")
+            return self._cmd_cleanup_modem_copies(cmd, payload)
         if ctype == "delete_modem_copy":
             if not caps.supports_delete:
                 raise NotSupportedError("adapter cannot delete messages")
@@ -666,6 +679,40 @@ class ModemPoller:
                 session_id, state, status="expired", finished=True
             )
 
+    def _cleanup_modem_indexes(self, indexes: list[str]) -> int:
+        """Delete modem copies of already-archived messages (opt-in).
+
+        Archive-first: only called with indexes already upserted, so a
+        failure leaves the modem copy in place (retroactive sweep retries);
+        the archive row is unaffected either way.
+        """
+        deleted = 0
+        for idx in indexes:
+            try:
+                caps = self.adapter.delete_message(idx)
+            except Exception:
+                continue
+            self._store_captures(caps)
+            self.store.set_present_by_modem_index(
+                self.instance_id, idx, False
+            )
+            deleted += 1
+        return deleted
+
+    def _cmd_cleanup_modem_copies(
+        self, cmd: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Retroactive sweep: delete modem copies for every archived
+        message still present on the modem."""
+        indexes = self.store.present_modem_indexes(self.instance_id)
+        deleted = self._cleanup_modem_indexes(indexes)
+        self.store.audit(
+            "api", "cleanup_modem_copies", "success",
+            instance_id=self.instance_id,
+            target=f"deleted:{deleted}/{len(indexes)}",
+        )
+        return {"deleted": deleted, "attempted": len(indexes)}
+
     def _cmd_delete_modem_copy(
         self, cmd: dict[str, Any], payload: dict[str, Any]
     ) -> dict[str, Any]:
@@ -750,7 +797,14 @@ class ModemPoller:
     def run_loop(self, cycles: int | None = None) -> None:
         done = 0
         while not self._stop.is_set():
-            self.cycle_once()
+            try:
+                self.cycle_once()
+            except Exception:
+                # A poller thread must never die: an escaping exception
+                # (e.g. disk-full at record_poll) would leave the API
+                # serving stale state forever. Log and retry next loop.
+                traceback.print_exc()
+                self._stop.wait(5.0)
             done += 1
             if cycles is not None and done >= cycles:
                 return
@@ -768,6 +822,11 @@ def build_pollers_from_config(
         data = yaml.safe_load(open(config_path, encoding="utf-8")) or {}
         for key, value in parse_poll_settings(data).items():
             setattr(settings, key, value)
+        archive_cfg = data.get("archive") or {}
+        if "modem_cleanup_after_archive" in archive_cfg:
+            settings.modem_cleanup_after_archive = bool(
+                archive_cfg["modem_cleanup_after_archive"]
+            )
     except Exception:
         pass
     pollers: list[ModemPoller] = []

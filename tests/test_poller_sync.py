@@ -31,6 +31,54 @@ def test_no_batch_registered_without_new_messages(poller) -> None:
     assert batch_count() == 1
 
 
+def test_run_loop_survives_cycle_exception(poller) -> None:
+    mp, _store, _fake = poller
+    calls = {"n": 0}
+
+    def flaky() -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("disk full")
+
+    class _StubStop:
+        def is_set(self) -> bool:
+            return False
+
+        def wait(self, timeout=None) -> bool:
+            return False
+
+    mp.cycle_once = flaky  # type: ignore[method-assign]
+    mp._stop = _StubStop()  # type: ignore[assignment]
+    mp.run_loop(cycles=3)  # must not raise
+    assert calls["n"] == 3
+
+
+def test_cleanup_after_archive_deletes_newly_archived(poller) -> None:
+    mp, store, fake = poller
+    mp.settings.modem_cleanup_after_archive = True
+    stats = mp.sync_box_once("inbox", full=True)
+    assert stats["created"] > 0
+    assert stats["cleaned"] == stats["created"]
+    assert fake._boxes["inbox"] == []
+    assert store.present_modem_indexes("modem-1") == []
+    assert store.archived_counts("modem-1")["inbox"] == stats["created"]
+    stats2 = mp.sync_box_once("inbox", full=True)
+    assert stats2["created"] == 0
+
+
+def test_cleanup_sweep_deletes_all_present_copies(poller) -> None:
+    mp, store, fake = poller
+    mp.sync_box_once("inbox", full=True)
+    mp.sync_box_once("sent", full=True)
+    assert store.present_modem_indexes("modem-1")
+    cmd_id, _created = store.enqueue_command("modem-1", "cleanup_modem_copies", {})
+    assert mp.process_commands_once() >= 1
+    cmd = store.get_command(cmd_id)
+    assert cmd["status"] == "success"
+    assert store.present_modem_indexes("modem-1") == []
+    assert fake._boxes["inbox"] == [] and fake._boxes["sent"] == []
+
+
 def test_sync_upserts_oldest_first_regardless_of_modem_order(poller) -> None:
     poller, store, fake = poller
     # Modem returns pages newest-scrambled (page_size=2 in the fixture);

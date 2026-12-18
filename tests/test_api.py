@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -177,6 +179,31 @@ def test_conversation_read_overlay(env) -> None:
         "/messages", params={"instance": "modem-1", "phone": "+15550001111"}, headers=AUTH
     ).json()["messages"]
     assert msgs and all(m["read"] and not m["modem_read"] for m in msgs)
+
+
+def test_health_reports_down_when_poll_stale(tmp_path) -> None:
+    store = Store(tmp_path / "h.db")
+    poller = ModemPoller(store, FakeAdapter("modem-1"), PollSettings())
+    client = TestClient(create_app(store, {"modem-1": poller}, "token123"))
+    body = client.get("/health").json()
+    assert body["modems"][0]["up"] is False  # never polled -> not fresh
+
+
+def test_cleanup_modem_copies_endpoint(env) -> None:
+    store, _fake, poller, client = env
+    assert store.present_modem_indexes("modem-1")
+    res = client.post("/modems/modem-1/cleanup", headers=AUTH)
+    assert res.status_code == 202
+    cmd_id = res.json()["command_id"]
+    cmd = {}
+    for _ in range(100):
+        poller.process_commands_once()  # env poller runs manually
+        cmd = client.get(f"/commands/{cmd_id}", headers=AUTH).json()
+        if cmd["status"] in ("success", "error"):
+            break
+        time.sleep(0.01)
+    assert cmd["status"] == "success"
+    assert store.present_modem_indexes("modem-1") == []
 
 
 def test_stk_session_flow(env) -> None:

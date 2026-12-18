@@ -183,8 +183,13 @@ def create_app(
         state = store.get_sync_state(instance_id)
         if not state:
             return False, None, None
-        up = int(state.get("consecutive_errors") or 0) == 0
-        return up, state.get("last_poll_at"), state.get("last_error_class")
+        last_poll_at = state.get("last_poll_at")
+        fresh = (
+            last_poll_at is not None
+            and (time.time() - float(last_poll_at)) < 300
+        )
+        up = int(state.get("consecutive_errors") or 0) == 0 and fresh
+        return up, last_poll_at, state.get("last_error_class")
 
     # -- system ------------------------------------------------------------------
     @app.get("/health")
@@ -331,6 +336,20 @@ def create_app(
                 instance=instance, q=q, phone=phone, limit=limit, offset=offset
             ),
         }
+
+    @app.post("/modems/{instance_id}/cleanup")
+    def cleanup_modem_copies(
+        instance_id: str, _auth: bool = Depends(require_auth)
+    ) -> JSONResponse:
+        """Retroactive sweep: delete modem copies of archived messages."""
+        require_capability(instance_id, "supports_delete", "message delete")
+        cmd_id, _created = store.enqueue_command(
+            instance_id, "cleanup_modem_copies", {}, actor="api"
+        )
+        return JSONResponse(
+            status_code=202,
+            content={"command_id": cmd_id, "instance": instance_id},
+        )
 
     @app.post("/messages/{message_id}/delete-modem-copy")
     def delete_modem_copy(

@@ -427,7 +427,6 @@ class Store:
                     modem_index=excluded.modem_index,
                     read=excluded.read,
                     last_seen_at=excluded.last_seen_at,
-                    batch_id=COALESCE(excluded.batch_id, messages.batch_id),
                     present_on_modem=1,
                     raw_capture_id=COALESCE(excluded.raw_capture_id, messages.raw_capture_id),
                     raw_element=COALESCE(excluded.raw_element, messages.raw_element)
@@ -446,6 +445,18 @@ class Store:
                 (instance_id, chash),
             ).fetchone()
             return int(row["id"]), exists is None
+
+    def present_modem_indexes(self, instance_id: str) -> list[str]:
+        """Modem indexes of archived messages still present on the modem,
+        oldest first (retroactive cleanup sweep input)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT modem_index FROM messages WHERE instance_id=? "
+                "AND present_on_modem=1 AND modem_index IS NOT NULL "
+                "ORDER BY batch_id, modem_date_raw, id",
+                (instance_id,),
+            ).fetchall()
+        return [str(r[0]) for r in rows]
 
     def mark_absent(
         self, instance_id: str, box: str, seen_hashes: set[str]

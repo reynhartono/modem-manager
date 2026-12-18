@@ -113,6 +113,19 @@ def test_list_order_second_sort_is_modem_date(tmp_path) -> None:
     store.close()
 
 
+def test_batch_id_not_restamped_on_reseen(tmp_path) -> None:
+    store = Store(tmp_path / "a.db")
+    b1 = store.start_batch("modem-1", "count-sync")
+    msg_id, created = store.upsert_message("modem-1", make_message(content="first"), batch_id=b1)
+    assert created
+    b2 = store.start_batch("modem-1", "count-sync")
+    _again, created2 = store.upsert_message(
+        "modem-1", make_message(content="first"), batch_id=b2
+    )
+    assert not created2
+    assert store.get_message(msg_id)["batch_id"] == b1
+
+
 def test_message_batches_ordering_and_legacy_backfill(tmp_path) -> None:
     path = tmp_path / "t.db"
     store = Store(path)
