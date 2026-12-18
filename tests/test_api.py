@@ -324,13 +324,6 @@ def test_ui_served(env) -> None:
     assert client.get("/static/app.js").status_code == 200
 
 
-def test_modems_includes_number(env) -> None:
-    _store, _fake, poller, client = env
-    poller.number = "+15550009999"
-    body = client.get("/modems", headers=AUTH).json()
-    assert body["modems"][0]["number"] == "+15550009999"
-
-
 def test_message_contacts_and_phone_filter(env) -> None:
     _store, _fake, _poller, client = env
     contacts = client.get("/messages/contacts", headers=AUTH).json()

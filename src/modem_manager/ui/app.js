@@ -114,7 +114,6 @@ function parseMetrics(text) {
 
 function modemLabel(inst) {
   const bits = [inst.id];
-  if (inst.number) bits.push(inst.number);
   if (inst.model) bits.push(inst.model);
   return bits.join(" · ");
 }
@@ -146,7 +145,7 @@ function fillInstanceSelects() {
     if (current) select.value = current;
   }
   $("side-modems").innerHTML = instances.map((inst) =>
-    `<div class="side-modem" title="${esc(modemLabel(inst))}"><span class="ok-dot ${inst.up ? "" : "down"}"></span><b>${esc(inst.id)}</b><span class="num">${esc(inst.number || inst.model || "")}</span></div>`).join("");
+    `<div class="side-modem" title="${esc(modemLabel(inst))}"><span class="ok-dot ${inst.up ? "" : "down"}"></span><b>${esc(inst.id)}</b><span class="num">${esc(inst.model || "")}</span></div>`).join("");
   const instFilter = $("conv-filter-instance");
   instFilter.innerHTML = `<option value="">All modems</option>` + instances.map((inst) =>
     `<option value="${esc(inst.id)}">${esc(modemLabel(inst))}</option>`).join("");
@@ -199,7 +198,7 @@ async function loadDashboard() {
       `<div class="tbar ${cls}"><div class="lbl"><span>${lbl}</span><b>${fmtBytes(val)}</b></div><div class="track"><div class="fill" style="width:${val == null ? 0 : Math.round((val / maxBar) * 100)}%"></div></div></div>`;
     cards.push(`
       <div class="card span2">
-        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}${inst.number ? ` · ${esc(inst.number)}` : ""}</span></div>
+        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span></div>
         <div class="signal-row">
           <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
           <div class="gauge">${gauge}</div>
@@ -685,7 +684,6 @@ async function loadStatus() {
       <div class="kv">
         <div><span>Brand / model</span><b>${esc(inst.brand)}${inst.model ? " · " + esc(inst.model) : ""}</b></div>
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
-        <div><span>SIM number</span><b>${esc(inst.number || "not set")}</b></div>
         <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
         <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
       </div></div>`;

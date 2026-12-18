@@ -127,8 +127,7 @@ verified live (never claim hardware-verified behavior from fake tests).
 - UI: Design A (Ops Light) adopted from the revamp mock and implemented in
   the real UI — sidebar layout, conversations grouped by modem + number
   with paging/search and capped previews, thread-locked replies, paged
-  thread history (latest first), and a USSD modem picker that shows the
-  configured SIM number (literal `number` in config.yaml, optional).
+  thread history (latest first), and a USSD modem picker.
 
 - ZTE is registered in the brand factory as a skeleton: all capabilities
   `False`, every operation raises `NotSupportedError` cleanly (tested).

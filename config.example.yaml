@@ -26,7 +26,6 @@ modems:
     url_env: MODEM_1_URL
     username_env: MODEM_1_USERNAME
     password_env: MODEM_1_PASSWORD
-    # number: "+62-812-3456-7890"  # optional literal SIM number shown in UI/USSD picker
     enabled: true
   - id: modem-2
     brand: zte
