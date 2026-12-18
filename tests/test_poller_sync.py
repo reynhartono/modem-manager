@@ -33,6 +33,16 @@ def test_tz_offset_derived_from_recent_arrivals(poller) -> None:
             _msg(f"4003{i}", "inbox", "+155****6666", f"derive probe {i}", wall, None, False)
         )
     poller.sync_box_once("inbox", full=True)
+    # Bulk-sync-like rows archived long after their modem date must not
+    # poison the derivation (their deltas scatter far outside the lag window).
+    store.upsert_message(
+        "modem-1",
+        _msg("40040", "inbox", "+155****6666", "bulk old one", "2024-05-17 07:03:55", None, False),
+    )
+    store.upsert_message(
+        "modem-1",
+        _msg("40041", "inbox", "+155****6666", "bulk old two", "2025-02-10 11:48:27", None, False),
+    )
     poller.poll_status_once(phonebook_force=True)
     assert poller._tz_offset_seconds == 25200
     assert store.get_device_state("modem-1")["clock_tz_source"] == "derived"

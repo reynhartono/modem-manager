@@ -128,19 +128,25 @@ class ModemPoller:
     def _derive_tz_offset(self) -> int | None:
         """Estimate modem wall-clock TZ offset from recent arrivals.
 
-        first_seen_at (true epoch) minus naive-as-UTC(modem_date_raw) is
-        approximately -tz_offset plus poll lag; snap the median to the
-        15-minute grid real timezones use, with a consistency spread guard.
+        For genuine arrivals, first_seen_at - naive-as-UTC(raw) equals
+        -tz_offset plus a small poll lag (>= 0). Bulk-sync rows archived
+        long after their modem date scatter widely, so instead of a
+        median/spread over everything, pick the 15-minute-grid TZ that
+        explains the most deltas with lag in [0, 1800]s.
         """
-        deltas = self.store.naive_epoch_deltas(self.instance_id)
+        deltas = [
+            d
+            for d in self.store.naive_epoch_deltas(self.instance_id, limit=200)
+            if abs(d) <= 15 * 3600
+        ]
         if len(deltas) < 3:
             return None
-        ordered = sorted(deltas)
-        if ordered[-1] - ordered[0] > 7200:
-            return None
-        med = ordered[len(ordered) // 2]
-        tz = -int(round(med / 900.0)) * 900
-        return tz if abs(tz) <= 14 * 3600 else None
+        best_count, best_tz = 0, None
+        for tz in range(-14 * 3600, 14 * 3600 + 1, 900):
+            count = sum(1 for d in deltas if 0 <= d + tz <= 1800)
+            if count > best_count:
+                best_count, best_tz = count, tz
+        return best_tz if best_count >= 3 else None
 
     def poll_status_once(self, phonebook_force: bool = False) -> None:
         signal = self.adapter.get_status()
