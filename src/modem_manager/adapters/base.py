@@ -174,6 +174,10 @@ class ModemAdapter(ABC):
     ) -> list[Message]:
         """One page of a box, newest first."""
 
+    def get_phonebook(self) -> list[dict[str, Any]]:
+        """Stored phonebook entries ({number, name}); default: none."""
+        return []
+
     def get_device_state(self) -> dict[str, Any]:
         """Latest SIM/network/notification state snapshot (best-effort subset)."""
         return {}

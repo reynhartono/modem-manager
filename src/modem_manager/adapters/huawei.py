@@ -371,6 +371,31 @@ class HuaweiAdapter(ModemAdapter):
         }
         return {k: v for k, v in state.items() if v is not None}
 
+    def get_phonebook(self) -> list[dict[str, Any]]:
+        entries: list[dict[str, Any]] = []
+        page = 1
+        while page <= 100:  # safety bound; Count stops us normally
+            data, _caps = self._call(
+                lambda page=page: self._client.pb.get_pb_list(page=page, read_count=50)
+            )
+            lowered = _lower_dict(data or {})
+            items = lowered.get("phonebooks") or []
+            if isinstance(items, dict):
+                items = [items]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                low = _lower_dict(item)
+                number = _pick(low, ("number", "phone", "phonenumber", "num"))
+                name = _pick(low, ("name", "nickname", "displayname"))
+                if number:
+                    entries.append({"number": str(number), "name": str(name or "")})
+            count = _as_int(_pick(lowered, ("count",)))
+            if not items or (count is not None and len(entries) >= count):
+                break
+            page += 1
+        return entries
+
     def get_traffic(self) -> TrafficStat:
         totals, total_caps = self._call(
             lambda: self._client.monitoring.traffic_statistics()

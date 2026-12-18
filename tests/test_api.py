@@ -222,6 +222,14 @@ def test_poll_now_endpoint(env) -> None:
     assert cmd["status"] == "success"
 
 
+def test_contacts_endpoint(env) -> None:
+    store, _fake, _poller, client = env
+    store.replace_phonebook("modem-1", [{"number": "+15550009999", "name": "Bob"}])
+    body = client.get("/contacts", headers=AUTH).json()
+    assert body["contacts"][0]["name"] == "Bob"
+    assert client.get("/contacts").status_code == 401
+
+
 def test_health_reports_down_when_poll_stale(tmp_path) -> None:
     store = Store(tmp_path / "h.db")
     poller = ModemPoller(store, FakeAdapter("modem-1"), PollSettings())

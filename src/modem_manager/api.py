@@ -294,6 +294,12 @@ def create_app(
         updated = store.mark_conversation_read(instance, phone, up_to)
         return {"instance": instance, "phone": phone, "updated": updated, "up_to_message_id": up_to}
 
+    @app.get("/contacts")
+    def list_contacts(
+        instance: str | None = None, _auth: bool = Depends(require_auth)
+    ) -> Any:
+        return {"contacts": store.list_contacts(instance)}
+
     @app.get("/messages/contacts")
     def message_contacts(
         instance: str | None = None,

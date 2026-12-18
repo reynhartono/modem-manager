@@ -64,6 +64,7 @@ class PollSettings:
     send_spacing_seconds: int = 5
     ussd_timeout_seconds: int = 120
     stk_session_timeout_seconds: int = 120
+    phonebook_seconds: int = 3600
     modem_cleanup_after_archive: bool = False
 
 
@@ -80,6 +81,7 @@ class ModemPoller:
         self.settings = settings or PollSettings()
         self._stop = threading.Event()
         self._last_status_at = 0.0
+        self._last_phonebook_at = 0.0
         self._last_sms_check_at = 0.0
         self._last_full_sync_at = 0.0
         self._last_counts: dict[str, int] = {}
@@ -119,7 +121,7 @@ class ModemPoller:
             self.store.store_capture(self.instance_id, info.raw_capture)
         return {"model": info.model, "firmware": info.firmware}
 
-    def poll_status_once(self) -> None:
+    def poll_status_once(self, phonebook_force: bool = False) -> None:
         signal = self.adapter.get_status()
         self.store.add_signal_sample(
             self.instance_id,
@@ -138,6 +140,16 @@ class ModemPoller:
             device_state = {}
         if device_state:
             self.store.set_device_state(self.instance_id, device_state)
+        now_mono = time.monotonic()
+        if phonebook_force or now_mono - self._last_phonebook_at >= self.settings.phonebook_seconds:
+            self._last_phonebook_at = now_mono
+            try:
+                entries = self.adapter.get_phonebook()
+                phonebook_ok = True
+            except (ModemError, NotSupportedError):
+                entries, phonebook_ok = [], False
+            if phonebook_ok:
+                self.store.replace_phonebook(self.instance_id, entries)
 
     def _ensure_batch(self, source: str) -> int:
         """One message batch per poller cycle, spanning all boxes (docs/03)."""
@@ -689,7 +701,7 @@ class ModemPoller:
     def _cmd_poll_now(self, cmd: dict[str, Any]) -> dict[str, Any]:
         """Force an immediate status + sms-check + full sync (UI refresh)."""
         summary: dict[str, Any] = {}
-        self.poll_status_once()
+        self.poll_status_once(phonebook_force=True)
         summary["status"] = "ok"
         summary["sms_check"] = self.sms_check_once()
         summary["health"] = self.poll_health_once()

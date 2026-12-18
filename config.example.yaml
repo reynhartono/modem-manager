@@ -11,6 +11,7 @@ poll:
   send_spacing_seconds: 5    # min gap between modem sends
   ussd_timeout_seconds: 120  # max wait for a carrier USSD response
   stk_session_timeout_seconds: 120  # idle stateful STK session expiry
+  phonebook_seconds: 3600        # phonebook refresh cadence (poll_now forces)
 
 archive:
   modem_cleanup_after_archive: false  # opt-in only; see docs/03-database.md

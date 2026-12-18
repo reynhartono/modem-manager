@@ -108,6 +108,7 @@ def test_device_state_metrics(tmp_path) -> None:
     poller = ModemPoller(store, fake, PollSettings())
     poller.poll_status_once()
     assert store.get_device_state("modem-1")["sms_storage_full"] == 1
+    assert store.list_contacts("modem-1")[0]["name"] == "Test Contact"
     text = render_metrics(store, {"modem-1": poller})
     assert 'modem_sms_storage_full{instance="modem-1"} 1' in text
     assert 'modem_sim_state_info{instance="modem-1",state="1"} 1' in text

@@ -198,6 +198,14 @@ MIGRATIONS: list[str] = [
         updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS contacts (
+        instance_id TEXT NOT NULL,
+        number TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(instance_id, number)
+    );
+
     CREATE TABLE IF NOT EXISTS audit_events (
         id INTEGER PRIMARY KEY,
         ts INTEGER NOT NULL,
@@ -882,6 +890,42 @@ class Store:
         except (TypeError, ValueError):
             return None
         return loaded if isinstance(loaded, dict) else None
+
+    def replace_phonebook(
+        self, instance_id: str, entries: list[dict[str, Any]], ts: int | None = None
+    ) -> int:
+        """Replace an instance's phonebook snapshot (modem is source of truth)."""
+        ts = ts or _now()
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM contacts WHERE instance_id=?", (instance_id,)
+            )
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO contacts (instance_id, number, name, updated_at)"
+                " VALUES (?, ?, ?, ?)",
+                [
+                    (instance_id, str(e["number"]), str(e.get("name") or ""), ts)
+                    for e in entries
+                    if e.get("number")
+                ],
+            )
+            self._conn.commit()
+        return len(entries)
+
+    def list_contacts(self, instance_id: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            if instance_id:
+                rows = self._conn.execute(
+                    "SELECT instance_id, number, name FROM contacts"
+                    " WHERE instance_id=? ORDER BY name, number",
+                    (instance_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT instance_id, number, name FROM contacts"
+                    " ORDER BY instance_id, name, number"
+                ).fetchall()
+        return [dict(r) for r in rows]
 
     def audit(
         self,

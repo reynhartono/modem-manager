@@ -267,7 +267,7 @@ async function loadConversations(reset) {
       const digits = String(conv.phone).replace(/\D/g, "");
       btn.innerHTML = `<span class="avatar">${esc(digits.slice(-2) || "•")}</span>
         <span class="meta">
-          <span class="top"><span class="phone" title="${esc(conv.phone)}">${esc(conv.phone)}</span></span>
+          <span class="top"><span class="phone" title="${esc(conv.phone)}">${esc(contactName(conv.instance_id, conv.phone) || conv.phone)}</span></span>
           <span class="prev" title="${esc(conv.last_preview)}">${esc(conv.last_preview)}</span>
           <span class="conv-sub"><span class="conv-date">${esc(fmtConvDate(conv))}</span><span class="inst">${esc(conv.instance_id)}</span></span>
         </span>
@@ -331,6 +331,18 @@ async function loadThreadPage(reset) {
     const body = $("thread-body");
     if (body.scrollHeight <= body.clientHeight + 1) await loadThreadPage(false);
   }
+}
+
+const contactsByKey = new Map();
+function contactName(instance, phone) {
+  return contactsByKey.get(`${instance}|${phone}`) || "";
+}
+async function loadContacts() {
+  try {
+    const data = await api("/contacts");
+    contactsByKey.clear();
+    for (const c of data.contacts || []) contactsByKey.set(`${c.instance_id}|${c.number}`, c.name || "");
+  } catch (err) { /* contact labels are best-effort */ }
 }
 
 function convRow(instance, phone) {
@@ -699,6 +711,7 @@ async function switchTab(name) {
   if (name === "dashboard") await loadDashboard();
   if (name === "status") await loadStatus();
   if (name === "messages") {
+    await loadContacts();
     await loadConversations(true);
     if (activeThread) await loadThreadPage(true);
   }
@@ -768,6 +781,7 @@ function wireEvents() {
       for (const c of res.commands || []) await pollCommand(c.command_id, "Poll");
     } catch (err) { toast(err.message); }
     try {
+      await loadContacts();
       await loadConversations(true);
       if (activeThread) await loadThreadPage(true);
     } catch (err) { toast(err.message); }

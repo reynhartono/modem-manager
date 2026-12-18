@@ -113,6 +113,7 @@ def parse_poll_settings(data: dict[str, Any]) -> dict[str, Any]:
         "send_spacing_seconds",
         "ussd_timeout_seconds",
         "stk_session_timeout_seconds",
+        "phonebook_seconds",
     )
     return {k: poll[k] for k in keys if k in poll}
 

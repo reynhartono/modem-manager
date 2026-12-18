@@ -73,6 +73,11 @@ class StubDevice:
                 "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
 
 
+class StubPb:
+    def get_pb_list(self, page=1, key_word="", group_id=0, read_count=50, save_type=0, sort_type=1, ascending=1):
+        return {"Count": "2", "Phonebooks": [{"Name": "Bob", "Number": "+15550001001"}, {"Name": "Cid", "Number": "+15550001002"}]}
+
+
 class StubNet:
     def current_plmn(self):
         return {"FullName": "Test Carrier", "ShortName": "TestC", "Numeric": "51010", "Rat": "LTE", "State": "1"}
@@ -132,6 +137,7 @@ class StubSms:
 class StubClient:
     def __init__(self) -> None:
         self.device = StubDevice()
+        self.pb = StubPb()
         self.net = StubNet()
         self.pin = StubPin()
         self.monitoring = StubMonitoring()
@@ -169,6 +175,15 @@ def test_status_mapping() -> None:
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
     assert status.network_type == "19"
+
+
+def test_phonebook_parsing() -> None:
+    adapter, _client, _conn = make_adapter()
+    entries = adapter.get_phonebook()
+    assert entries == [
+        {"number": "+15550001001", "name": "Bob"},
+        {"number": "+15550001002", "name": "Cid"},
+    ]
 
 
 def test_device_state_parsing() -> None:

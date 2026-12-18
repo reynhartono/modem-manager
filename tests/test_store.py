@@ -138,6 +138,18 @@ def test_mark_conversation_read_up_to_excludes_newer_arrivals(tmp_path) -> None:
     assert store.conversations_unread_total(instance_id="modem-1") == 1
 
 
+def test_phonebook_replace_and_list(tmp_path) -> None:
+    store = Store(tmp_path / "a.db")
+    store.replace_phonebook("modem-1", [
+        {"number": "+15550001111", "name": "Bob"},
+        {"number": "+15550002222", "name": ""},
+    ])
+    contacts = store.list_contacts("modem-1")
+    assert [c["name"] for c in contacts] == ["", "Bob"]
+    store.replace_phonebook("modem-1", [{"number": "+15550003333", "name": "Cid"}])
+    assert [c["number"] for c in store.list_contacts("modem-1")] == ["+15550003333"]
+
+
 def test_batch_id_not_restamped_on_reseen(tmp_path) -> None:
     store = Store(tmp_path / "a.db")
     b1 = store.start_batch("modem-1", "count-sync")

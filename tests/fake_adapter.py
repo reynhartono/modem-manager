@@ -92,6 +92,11 @@ class FakeAdapter(ModemAdapter):
     def get_sms_count(self, box: str) -> int:
         return len(self._boxes[_check_box(box)])
 
+    def get_phonebook(self):
+        return [dict(e) for e in getattr(self, "phonebook", [
+            {"number": "+155****4444", "name": "Test Contact"},
+        ])]
+
     def get_device_state(self):
         return dict(getattr(self, "device_state", {
             "sim_state": "1", "sim_pin_times": 3, "sim_puk_times": 10,
