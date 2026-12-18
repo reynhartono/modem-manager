@@ -111,9 +111,22 @@ with samples — they are append-only ground truth (§ Raw capture).
 ### `traffic_stats`
 
 `instance_id`, `period_start`, `up_bytes`, `down_bytes`, `total_bytes`,
+`session_up_bytes`, `session_down_bytes`, `rate_up_bps`, `rate_down_bps`
+(live counters/rates from `traffic_statistics`),
 `captured_at`, `raw_capture_id` (latest capture; earlier captures remain in
 `raw_captures`). One row per (instance, period) updated in place
 with the latest cumulative counters — deltas are computed at query time.
+
+### `device_state`
+
+One row per instance: `instance_id`, `state_json`, `updated_at`. Latest
+adapter snapshot (SIM lock, notifications, serving network, antenna,
+SMSC, modem-clock TZ derivation) replaced on every status poll.
+
+### `contacts`
+
+`instance_id`, `number`, `name`, `updated_at`; PK `(instance_id, number)`.
+Phonebook snapshot replaced wholesale on each refresh (hourly / poll-now).
 
 ### `audit_events`
 

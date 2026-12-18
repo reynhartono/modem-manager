@@ -61,6 +61,13 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
 - `POST /modems/poll-now` — enqueues an immediate status + sms-check +
   full sync on every enabled poller (`{commands: [{instance_id,
   command_id}]}`); the Messages refresh button uses this.
+- `GET /modems` includes `device_state`: the latest adapter snapshot
+  (SIM/PIN-lock state, SMS-storage-full flag, serving carrier/PLMN/RAT,
+  antenna, SMSC, modem-clock TZ offset + source), refreshed on every
+  status poll.
+- `GET /contacts?instance=` — phonebook snapshot
+  `[{instance_id, number, name}]`, refreshed hourly and on poll-now;
+  exact-number matches label conversations in the UI.
 - `POST /modems/{instance}/cleanup` — retroactive sweep: deletes the modem
   copy of every archived message still present on that modem (`202
   {command_id}`; result carries `deleted`/`attempted`). Archive rows are
