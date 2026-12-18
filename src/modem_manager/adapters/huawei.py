@@ -337,6 +337,11 @@ class HuaweiAdapter(ModemAdapter):
             month, month_caps = {}, []
         merged = _lower_dict(totals)
         merged.update(_lower_dict(month))  # month counters win (docs/06)
+        live = _lower_dict(totals)
+        session_up = _as_int(_pick(live, ("currentupload",)))
+        session_down = _as_int(_pick(live, ("currentdownload",)))
+        rate_up = _as_int(_pick(live, ("currentuploadrate",)))
+        rate_down = _as_int(_pick(live, ("currentdownloadrate",)))
         up = _as_int(_pick(merged, ("currentmonthupload", "totalup", "upbytes", "upload", "up")))
         down = _as_int(
             _pick(merged, ("currentmonthdownload", "totaldown", "downbytes", "download", "down"))
@@ -352,6 +357,10 @@ class HuaweiAdapter(ModemAdapter):
             up_bytes=up,
             down_bytes=down,
             total_bytes=total,
+            session_up_bytes=session_up,
+            session_down_bytes=session_down,
+            rate_up_bps=rate_up,
+            rate_down_bps=rate_down,
             raw_capture=capture,
         )
 

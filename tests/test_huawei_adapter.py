@@ -75,7 +75,11 @@ class StubMonitoring:
         return {"CurrentNetworkType": "19", "SignalIcon": "5"}
 
     def traffic_statistics(self):
-        return {"TotalUpload": "111", "TotalDownload": "222"}
+        return {
+            "TotalUpload": "111", "TotalDownload": "222",
+            "CurrentUpload": "10", "CurrentDownload": "20",
+            "CurrentUploadRate": "3", "CurrentDownloadRate": "4",
+        }
 
     def month_statistics(self):
         return {"CurrentMonthUpload": "1000", "CurrentMonthDownload": "2000"}
@@ -146,6 +150,10 @@ def test_traffic_mapping_prefers_month_counters() -> None:
     assert traffic.up_bytes == 1000
     assert traffic.down_bytes == 2000
     assert traffic.total_bytes == 3000
+    assert traffic.session_up_bytes == 10
+    assert traffic.session_down_bytes == 20
+    assert traffic.rate_up_bps == 3
+    assert traffic.rate_down_bps == 4
 
 
 def test_count_mapping() -> None:

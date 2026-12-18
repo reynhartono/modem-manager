@@ -76,6 +76,23 @@ def test_metrics_endpoint_open_and_content(env) -> None:
     assert "invoice" not in text
 
 
+def test_live_traffic_metrics(tmp_path) -> None:
+    from modem_manager.metrics import render_metrics
+
+    store = Store(tmp_path / "a.db")
+    fake = FakeAdapter("modem-1")
+    fake.rate_up_bps = 111
+    fake.rate_down_bps = 222
+    poller = ModemPoller(store, fake, PollSettings())
+    poller.poll_status_once()
+    traffic = store.latest_traffic("modem-1")
+    assert traffic["session_up_bytes"] == 100
+    assert traffic["rate_down_bps"] == 222
+    text = render_metrics(store, {"modem-1": poller})
+    assert 'modem_traffic_rate_bytes_per_second{instance="modem-1",direction="down"} 222' in text
+    assert 'modem_traffic_session_bytes{instance="modem-1",direction="up"} 100' in text
+
+
 def test_dashboard_json_valid() -> None:
     dashboard = json.loads(
         (ROOT / "dashboards" / "grafana" / "modem-manager.json").read_text()

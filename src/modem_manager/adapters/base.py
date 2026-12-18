@@ -97,6 +97,10 @@ class TrafficStat:
     up_bytes: int | None = None
     down_bytes: int | None = None
     total_bytes: int | None = None
+    session_up_bytes: int | None = None  # bytes since current connection (live counters)
+    session_down_bytes: int | None = None
+    rate_up_bps: int | None = None  # current throughput, bytes/s (live)
+    rate_down_bps: int | None = None
     raw_capture: RawCapture | None = None
 
 

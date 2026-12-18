@@ -94,7 +94,10 @@ class FakeAdapter(ModemAdapter):
 
     def get_traffic(self) -> TrafficStat:
         return TrafficStat(
-            period_start="2026-12-01", up_bytes=100, down_bytes=200, total_bytes=300
+            period_start="2026-12-01", up_bytes=100, down_bytes=200, total_bytes=300,
+            session_up_bytes=100, session_down_bytes=200,
+            rate_up_bps=int(getattr(self, "rate_up_bps", 0) or 0),
+            rate_down_bps=int(getattr(self, "rate_down_bps", 0) or 0),
         )
 
     def get_messages(

@@ -176,6 +176,10 @@ MIGRATIONS: list[str] = [
         up_bytes INTEGER,
         down_bytes INTEGER,
         total_bytes INTEGER,
+        session_up_bytes INTEGER,
+        session_down_bytes INTEGER,
+        rate_up_bps INTEGER,
+        rate_down_bps INTEGER,
         captured_at INTEGER NOT NULL,
         raw_capture_id INTEGER REFERENCES raw_captures(id),
         PRIMARY KEY(instance_id, period_start)
@@ -292,6 +296,18 @@ class Store:
                 self._conn.execute(
                     "ALTER TABLE messages ADD COLUMN user_read_at INTEGER"
                 )
+            tcols = {
+                r[1]
+                for r in self._conn.execute("PRAGMA table_info(traffic_stats)")
+            }
+            for col in (
+                "session_up_bytes", "session_down_bytes",
+                "rate_up_bps", "rate_down_bps",
+            ):
+                if col not in tcols:
+                    self._conn.execute(
+                        f"ALTER TABLE traffic_stats ADD COLUMN {col} INTEGER"
+                    )
             self._conn.execute("DROP INDEX IF EXISTS idx_messages_pull")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_batch "
@@ -730,18 +746,25 @@ class Store:
                 """
                 INSERT INTO traffic_stats
                     (instance_id, period_start, up_bytes, down_bytes,
-                     total_bytes, captured_at, raw_capture_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                     total_bytes, session_up_bytes, session_down_bytes,
+                     rate_up_bps, rate_down_bps, captured_at, raw_capture_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instance_id, period_start) DO UPDATE SET
                     up_bytes=excluded.up_bytes,
                     down_bytes=excluded.down_bytes,
                     total_bytes=excluded.total_bytes,
+                    session_up_bytes=excluded.session_up_bytes,
+                    session_down_bytes=excluded.session_down_bytes,
+                    rate_up_bps=excluded.rate_up_bps,
+                    rate_down_bps=excluded.rate_down_bps,
                     captured_at=excluded.captured_at,
                     raw_capture_id=excluded.raw_capture_id
                 """,
                 (
                     instance_id, traffic.period_start, traffic.up_bytes,
-                    traffic.down_bytes, traffic.total_bytes, ts, cap_id,
+                    traffic.down_bytes, traffic.total_bytes,
+                    traffic.session_up_bytes, traffic.session_down_bytes,
+                    traffic.rate_up_bps, traffic.rate_down_bps, ts, cap_id,
                 ),
             )
             self._conn.commit()

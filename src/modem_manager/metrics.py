@@ -126,6 +126,28 @@ def render_metrics(
                         "Current-period cumulative bytes (resets at counter rollover/clear).",
                     )
 
+        if traffic:
+            for direction, column in (
+                ("up", "session_up_bytes"), ("down", "session_down_bytes"),
+            ):
+                if traffic.get(column) is not None:
+                    r.add(
+                        "modem_traffic_session_bytes",
+                        {"instance": instance_id, "direction": direction},
+                        traffic[column], "gauge",
+                        "Bytes since current connection (live counters).",
+                    )
+            for direction, column in (
+                ("up", "rate_up_bps"), ("down", "rate_down_bps"),
+            ):
+                if traffic.get(column) is not None:
+                    r.add(
+                        "modem_traffic_rate_bytes_per_second",
+                        {"instance": instance_id, "direction": direction},
+                        traffic[column], "gauge",
+                        "Current throughput in bytes/s at last poll (live counters).",
+                    )
+
         if state.get("last_poll_at"):
             r.add(
                 "modem_poll_last_success_timestamp_seconds", base,
