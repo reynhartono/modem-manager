@@ -174,6 +174,10 @@ class ModemAdapter(ABC):
     ) -> list[Message]:
         """One page of a box, newest first."""
 
+    def get_modem_clock(self) -> dict[str, Any]:
+        """Modem SNTP clock: {epoch (true), tz_offset_seconds east of UTC}."""
+        return {"epoch": None, "tz_offset_seconds": None}
+
     def get_phonebook(self) -> list[dict[str, Any]]:
         """Stored phonebook entries ({number, name}); default: none."""
         return []

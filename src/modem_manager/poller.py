@@ -82,6 +82,10 @@ class ModemPoller:
         self._stop = threading.Event()
         self._last_status_at = 0.0
         self._last_phonebook_at = 0.0
+        self._last_clock_at = 0.0
+        _ds = store.get_device_state(self.instance_id) or {}
+        _tz = _ds.get("clock_tz_offset_seconds")
+        self._tz_offset_seconds: int | None = _tz if isinstance(_tz, int) else None
         self._last_sms_check_at = 0.0
         self._last_full_sync_at = 0.0
         self._last_counts: dict[str, int] = {}
@@ -150,6 +154,21 @@ class ModemPoller:
                 entries, phonebook_ok = [], False
             if phonebook_ok:
                 self.store.replace_phonebook(self.instance_id, entries)
+        if phonebook_force or now_mono - self._last_clock_at >= self.settings.phonebook_seconds:
+            self._last_clock_at = now_mono
+            try:
+                clock = self.adapter.get_modem_clock()
+            except (ModemError, NotSupportedError):
+                clock = {}
+            tz = clock.get("tz_offset_seconds")
+            if isinstance(tz, int):
+                self._tz_offset_seconds = tz
+                merged = dict(self.store.get_device_state(self.instance_id) or device_state)
+                merged["clock_tz_offset_seconds"] = tz
+                merged["clock_epoch"] = clock.get("epoch")
+                merged["clock_checked_at"] = int(time.time())
+                self.store.set_device_state(self.instance_id, merged)
+                self.store.backfill_message_epochs(self.instance_id, tz)
 
     def _ensure_batch(self, source: str) -> int:
         """One message batch per poller cycle, spanning all boxes (docs/03)."""
@@ -219,6 +238,10 @@ class ModemPoller:
         if full:
             stats["absent"] = self.store.mark_absent(
                 self.instance_id, box, seen_hashes
+            )
+        if self._tz_offset_seconds is not None:
+            stats["epoch_backfilled"] = self.store.backfill_message_epochs(
+                self.instance_id, self._tz_offset_seconds
             )
         return stats
 

@@ -16,6 +16,22 @@ def poller(tmp_path):
     return ModemPoller(store, fake, PollSettings(page_size=2)), store, fake
 
 
+def test_modem_clock_backfills_epochs(poller) -> None:
+    import calendar
+
+    from fake_adapter import _msg
+
+    poller, store, fake = poller
+    fake.modem_clock = {"epoch": 1797630000, "tz_offset_seconds": 25200}
+    fake._boxes["inbox"].append(
+        _msg("40020", "inbox", "+155****5555", "clock probe", "2026-01-03 00:00:00", None, False)
+    )
+    poller.poll_status_once()
+    poller.sync_box_once("inbox", full=True)
+    _total, rows = store.list_messages(instance="modem-1", box="inbox", q="clock probe")
+    assert rows[0]["modem_date_epoch"] == calendar.timegm((2026, 1, 3, 0, 0, 0, 0, 0, 0)) - 25200
+
+
 def test_no_batch_registered_without_new_messages(poller) -> None:
     poller, store, _fake = poller
     poller.cycle_once(force_full=True)

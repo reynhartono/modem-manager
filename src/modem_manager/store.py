@@ -38,6 +38,17 @@ _MODEM_DATE_KEY = """
  END)
 """
 
+_MODEM_WALL_KEY = """
+(CASE
+   WHEN modem_date_raw GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+     THEN substr(modem_date_raw, 1, 19)
+   WHEN modem_date_raw GLOB '[0-9][0-9]/[0-9][0-9]/[0-9][0-9],[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
+     THEN '20' || substr(modem_date_raw, 1, 2) || '-' || substr(modem_date_raw, 4, 2)
+          || '-' || substr(modem_date_raw, 7, 2) || ' ' || substr(modem_date_raw, 10, 8)
+   ELSE ''
+ END)
+"""
+
 MIGRATIONS: list[str] = [
     """
     CREATE TABLE IF NOT EXISTS raw_captures (
@@ -606,7 +617,7 @@ class Store:
                 SELECT instance_id, phone, COUNT(*) AS count,
                        MAX(first_seen_at) AS last_at,
                        MAX(batch_id) AS last_batch,
-                       MAX({_MODEM_DATE_KEY}) AS last_modem_at,
+                       MAX({_MODEM_WALL_KEY}) AS last_modem_at,
                        SUM(CASE WHEN read=0 AND user_read_at IS NULL
                                 THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
@@ -911,6 +922,25 @@ class Store:
             )
             self._conn.commit()
         return len(entries)
+
+    def backfill_message_epochs(self, instance_id: str, tz_offset_seconds: int) -> int:
+        """Fill modem_date_epoch for ISO-like naive modem dates (true epoch).
+
+        epoch = naive-as-UTC(raw) - tz_offset. Rows that already carry an
+        epoch (adapter-parsed) and non-ISO raw formats stay untouched.
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE messages SET modem_date_epoch = "
+                "CAST(strftime('%s', modem_date_raw) AS INTEGER) - ? "
+                "WHERE instance_id=? AND modem_date_epoch IS NULL "
+                "AND modem_date_raw GLOB "
+                "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] "
+                "[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'",
+                (int(tz_offset_seconds), instance_id),
+            )
+            self._conn.commit()
+        return cur.rowcount
 
     def list_contacts(self, instance_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:

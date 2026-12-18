@@ -12,6 +12,7 @@ Adapter-side extensions over the library (no fork):
 
 from __future__ import annotations
 
+import calendar
 import logging
 import re
 from collections import OrderedDict
@@ -123,6 +124,44 @@ def _as_float(value: Any) -> float | None:
 
 def _lower_dict(d: dict[str, Any]) -> dict[str, Any]:
     return {str(k).lower(): v for k, v in d.items()}
+
+
+def _parse_tz_offset(value: Any) -> int | None:
+    """SNTP timezone field -> offset seconds east of UTC (None if unparseable)."""
+    if value is None:
+        return None
+    s = str(value).strip()
+    m = re.search(r"(?:UTC|GMT)\s*([+-]?\d{1,2})(?::?(\d{2}))?", s, re.IGNORECASE)
+    if m is None:
+        m = re.fullmatch(r"([+-]?\d{1,2})(?::?(\d{2}))?", s)
+    if m is not None:
+        hours = int(m.group(1))
+        sign = -1 if hours < 0 else 1
+        return sign * (abs(hours) * 3600 + int(m.group(2) or 0) * 60)
+    try:  # IANA name, e.g. Asia/Jakarta (needs tzdata; best-effort)
+        from zoneinfo import ZoneInfo
+
+        return int(datetime.now(ZoneInfo(s)).utcoffset().total_seconds())  # type: ignore[union-attr]
+    except Exception:
+        return None
+
+
+def _parse_modem_epoch(value: Any, tz_seconds: int | None) -> int | None:
+    """SNTP time field -> true epoch: bare epoch, or wall time minus tz offset."""
+    if value is None:
+        return None
+    s = str(value).strip()
+    if re.fullmatch(r"\d{9,}", s):
+        v = int(s)
+        return v // 1000 if v > 10**12 else v
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            dt = datetime.strptime(s[:19], fmt)
+        except ValueError:
+            continue
+        naive = calendar.timegm(dt.timetuple())
+        return naive - tz_seconds if tz_seconds is not None else naive
+    return None
 
 
 def _pick(d_lower: dict[str, Any], candidates: tuple[str, ...]) -> Any:
@@ -370,6 +409,18 @@ class HuaweiAdapter(ModemAdapter):
             "sms_validity": _str(smscfg, "validity"),
         }
         return {k: v for k, v in state.items() if v is not None}
+
+    def get_modem_clock(self) -> dict[str, Any]:
+        try:
+            data, _caps = self._call(lambda: self._client.sntp.get_settings())
+        except ModemError:
+            return {"epoch": None, "tz_offset_seconds": None}
+        lowered = _lower_dict(data or {})
+        tz_seconds = _parse_tz_offset(_pick(lowered, ("timezone",)))
+        return {
+            "epoch": _parse_modem_epoch(_pick(lowered, ("time",)), tz_seconds),
+            "tz_offset_seconds": tz_seconds,
+        }
 
     def get_phonebook(self) -> list[dict[str, Any]]:
         by_number: dict[str, str] = {}

@@ -73,6 +73,14 @@ class StubDevice:
                 "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
 
 
+class StubSntp:
+    def __init__(self) -> None:
+        self.settings = {"Time": "1797630000", "Timezone": "UTC+07:00"}
+
+    def get_settings(self):
+        return dict(self.settings)
+
+
 class StubPb:
     def get_pb_list(self, page=1, key_word="", group_id=0, read_count=50, save_type=0, sort_type=1, ascending=1):
         if save_type == 0:
@@ -149,6 +157,7 @@ class StubSms:
 class StubClient:
     def __init__(self) -> None:
         self.device = StubDevice()
+        self.sntp = StubSntp()
         self.pb = StubPb()
         self.net = StubNet()
         self.pin = StubPin()
@@ -187,6 +196,17 @@ def test_status_mapping() -> None:
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
     assert status.network_type == "19"
+
+
+def test_modem_clock_parsing() -> None:
+    import calendar
+
+    adapter, client, _conn = make_adapter()
+    assert adapter.get_modem_clock() == {"epoch": 1797630000, "tz_offset_seconds": 25200}
+    client.sntp.settings = {"Time": "2026-01-03 07:00:00", "Timezone": "+07:00"}
+    clock = adapter.get_modem_clock()
+    assert clock["epoch"] == calendar.timegm((2026, 1, 3, 0, 0, 0, 0, 0, 0))
+    assert clock["tz_offset_seconds"] == 25200
 
 
 def test_phonebook_parsing() -> None:

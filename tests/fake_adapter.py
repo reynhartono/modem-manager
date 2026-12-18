@@ -92,6 +92,9 @@ class FakeAdapter(ModemAdapter):
     def get_sms_count(self, box: str) -> int:
         return len(self._boxes[_check_box(box)])
 
+    def get_modem_clock(self):
+        return dict(getattr(self, "modem_clock", {"epoch": None, "tz_offset_seconds": None}))
+
     def get_phonebook(self):
         return [dict(e) for e in getattr(self, "phonebook", [
             {"number": "+155****4444", "name": "Test Contact"},

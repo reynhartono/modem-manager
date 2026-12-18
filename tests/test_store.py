@@ -138,6 +138,18 @@ def test_mark_conversation_read_up_to_excludes_newer_arrivals(tmp_path) -> None:
     assert store.conversations_unread_total(instance_id="modem-1") == 1
 
 
+def test_backfill_message_epochs(tmp_path) -> None:
+    import calendar
+
+    store = Store(tmp_path / "a.db")
+    msg_id, _ = store.upsert_message("modem-1", make_message())
+    assert store.get_message(msg_id)["modem_date_epoch"] is None
+    assert store.backfill_message_epochs("modem-1", 25200) == 1
+    expected = calendar.timegm((2026, 7, 19, 1, 32, 37, 0, 0, 0)) - 25200
+    assert store.get_message(msg_id)["modem_date_epoch"] == expected
+    assert store.backfill_message_epochs("modem-1", 25200) == 0
+
+
 def test_phonebook_replace_and_list(tmp_path) -> None:
     store = Store(tmp_path / "a.db")
     store.replace_phonebook("modem-1", [
