@@ -85,13 +85,11 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
   Alertmanager's own firing/resolved transitions; resolved alerts send
   nothing by default.
 
-### Outbound push (optional)
+### Outbound push (not implemented)
 
-On new archived inbox message, if `NEW_SMS_WEBHOOK_URL` is set, POST
-`{instance, phone, content, modem_date, id}` with exponential-backoff
-retries. This is notification only; the archive is already committed before
-the push is attempted. (Adopt or drop at Phase 3 based on operator need —
-default off.)
+No outbound webhook on new SMS exists (see Q6 in `docs/10`): the
+placeholder env vars were removed from `.env.example`. The inbound
+Alertmanager webhook above is the only webhook path in v1.
 
 ## Errors
 

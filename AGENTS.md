@@ -42,9 +42,10 @@ in the same change.
 7. **Logging hygiene.** Never log message bodies, USSD responses, passwords,
    or session tokens at INFO. Bodies live in the DB only. Mask credentials
    in every log line.
-8. **No auto-delete on the modem by default.** Poller marks messages read
-   only if configured; modem-side cleanup (delete-after-archive) is opt-in
-   per instance and off by default.
+8. **No auto-delete on the modem by default.** There is no mark-read
+   setting: adapters do not support marking modem copies read, and read
+   state is our `user_read_at` overlay merged with the modem flag.
+   Modem-side cleanup (delete-after-archive) is opt-in and off by default.
 9. **Raw-first capture (verbatim).** Every modem HTTP exchange behind an
    archived row is captured byte-for-byte in `raw_captures` (request +
    response bodies, auth endpoints excluded); entity rows link their

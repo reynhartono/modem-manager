@@ -13,7 +13,6 @@ poll:
   stk_session_timeout_seconds: 120  # idle stateful STK session expiry
 
 archive:
-  mark_read_after_archive: false   # default: leave modem copy unread state alone
   modem_cleanup_after_archive: false  # opt-in only; see docs/03-database.md
 
 api:
@@ -27,7 +26,7 @@ modems:
     url_env: MODEM_1_URL
     username_env: MODEM_1_USERNAME
     password_env: MODEM_1_PASSWORD
-    # number_env: MODEM_1_NUMBER     # optional: SIM number shown in UI/USSD picker
+    number_env: MODEM_1_NUMBER     # optional: SIM number shown in UI/USSD picker
     enabled: true
   - id: modem-2
     brand: zte

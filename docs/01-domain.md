@@ -112,12 +112,12 @@ log bodies), `result` (`ok` \| `error: <class>`), `detail` (short, no bodies).
 1. **Discovered** — poller sees it in a sync (new `content_hash` or new
    `modem_index` for the instance).
 2. **Archived** — inserted/updated in SQLite. This is the durability point.
-3. **Acknowledged (optional)** — if `mark_read_after_archive` is enabled for
-   the instance, poller marks the modem copy read. Default off.
-4. **Modem copy removed (optional)** — if `modem_cleanup_after_archive` is
+3. **Modem copy removed (optional)** — if `modem_cleanup_after_archive` is
    enabled, poller deletes the modem copy. Default off. Archive row stays,
-   `present_on_modem=false`.
-5. **Swept** — a later sync no longer lists it: `present_on_modem=false`.
+   `present_on_modem=false`. (There is no mark-read step: adapters do not
+   support marking modem copies read; read state is our `user_read_at`
+   overlay merged with the modem flag.)
+4. **Swept** — a later sync no longer lists it: `present_on_modem=false`.
    Nothing else changes.
 
 ### Send lifecycle

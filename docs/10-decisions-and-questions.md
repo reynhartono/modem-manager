@@ -8,7 +8,7 @@ docs in the same commit, before implementation relies on the new default.
 | D1 | Repo visibility/license | Private personal repo; no license grant yet; placeholders only in git (no real IPs/hostnames/credentials/phone numbers) |
 | D2 | Archive store | SQLite WAL on local disk; snapshots via `VACUUM INTO` copied off-host; live DB never on network FS |
 | D3 | Session ownership | One poller owns each modem instance's adapter+session; API sends/USSD are commands queued to that poller; adapters never called from request handlers |
-| D4 | Modem-copy hygiene | `mark_read_after_archive=false`, `modem_cleanup_after_archive=false` by default; archive rows never deleted by sync |
+| D4 | Modem-copy hygiene | `modem_cleanup_after_archive=false` by default (no mark-read setting exists; adapters lack mark-read support); archive rows never deleted by sync |
 | D5 | Exposure/auth | LAN-only; Bearer token required on API; service refuses to start without a token; `/health`+`/metrics` open on LAN by default (no content) |
 | D6 | First adapter | Huawei HiLink via [`huawei-lte-api`](https://github.com/Salamek/huawei-lte-api), verified read-only against live hardware in Phase 1 before any write path; other brands spike-gated per `docs/02` |
 | D7 | Runtime shape | Python + FastAPI, single process/container; poller threads + API + metrics; stdlib SQLite |
@@ -29,7 +29,7 @@ docs in the same commit, before implementation relies on the new default.
 | Q3 | Multi-instance in v1 | Config supports N instances from day one; v1 hardware-verified with exactly 1 |
 | Q4 | USSD presets (balance/quota codes per carrier) | None shipped; freeform `code` only, operator supplies |
 | Q5 | Multipart SMS reassembly | Store parts separately in v1 (`is_part` rows); reassemble later only if a target brand needs it |
-| Q6 | Outbound new-SMS webhook (ntfy/HA-style push) | Off by default; implement in Phase 3 only if operator wants push |
+| Q6 | Outbound new-SMS webhook (ntfy/HA-style push) | Not implemented; placeholder env vars removed — revisit only if operator wants push notifications |
 | Q7 | Which instance sends Alertmanager SMS when several exist | First enabled send-capable instance (D10) |
 
 ## Resolved during design research (evidence, not preference)
