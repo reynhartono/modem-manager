@@ -685,7 +685,6 @@ async function loadStatus() {
         <div><span>Brand / model</span><b>${esc(inst.brand)}${inst.model ? " · " + esc(inst.model) : ""}</b></div>
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
         ${inst.device_state?.carrier_full || inst.device_state?.carrier_short ? `<div><span>Carrier</span><b>${esc(inst.device_state.carrier_full || inst.device_state.carrier_short)}</b></div>` : ""}
-        ${inst.device_state?.lte_band ? `<div><span>LTE band</span><b>${esc(inst.device_state.lte_band)}</b></div>` : ""}
         ${inst.device_state?.sms_storage_full === 1 ? `<div><span>SMS storage</span><b>Full</b></div>` : ""}
         <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
         <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
