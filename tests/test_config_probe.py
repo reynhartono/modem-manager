@@ -159,3 +159,16 @@ def test_parse_api_settings_ignores_spacing() -> None:
 
     data = {"api": {"host": "127.0.0.1", "send_rate_spacing_seconds": 9}}
     assert parse_api_settings(data) == {"host": "127.0.0.1"}
+
+
+def test_example_config_keys_are_all_handled() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    from modem_manager.config import parse_api_settings, parse_poll_settings
+
+    data = yaml.safe_load((Path(__file__).parent.parent / "config.example.yaml").read_text())
+    assert set(data["poll"]) == set(parse_poll_settings(data))
+    assert set(data["api"]) == set(parse_api_settings(data))
+    assert set(data["archive"]) == {"modem_cleanup_after_archive"}
