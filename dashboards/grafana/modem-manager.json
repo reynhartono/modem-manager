@@ -404,7 +404,7 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 16,
+        "x": 20,
         "y": 0,
         "w": 4,
         "h": 4
@@ -910,10 +910,10 @@
       "type": "stat",
       "description": "increase() of cumulative month bytes over the dashboard time range (follows the time picker; month rollover resets handled as counter resets).",
       "gridPos": {
-        "x": 12,
-        "y": 20,
-        "w": 12,
-        "h": 8
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
       },
       "targets": [
         {
