@@ -3,120 +3,997 @@
   "uid": "modem-manager",
   "schemaVersion": 39,
   "version": 1,
+  "editable": true,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
   "refresh": "30s",
-  "time": { "from": "now-6h", "to": "now" },
+  "tags": [],
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Modem up",
+      "type": "stat",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_up{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 10,
+      "title": "Sends / USSD / STK rate",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(modem_sms_sent_total{instance=~\"$instance\"}[1h])",
+          "legendFormat": "sms sent {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "increase(modem_ussd_runs_total{instance=~\"$instance\",result=\"success\"}[1h])",
+          "legendFormat": "ussd ok {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"success\"}[1h])",
+          "legendFormat": "stk ok {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"blocked_cmdtype\"}[1h])",
+          "legendFormat": "stk blocked {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 2,
+      "title": "Signal bars",
+      "type": "stat",
+      "description": "",
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_signal_bars{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "green",
+                "value": 3
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 3,
+      "title": "Unread SMS (inbox, on modem)",
+      "type": "stat",
+      "description": "",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_sms_unread{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 4,
+      "title": "Seconds since last poll",
+      "type": "stat",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - modem_poll_last_success_timestamp_seconds{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 5,
+      "title": "Seconds since last backup",
+      "type": "stat",
+      "description": "",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - modem_backup_last_success_timestamp_seconds",
+          "legendFormat": "backup",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 6,
+      "title": "Signal (dBm / dB)",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_signal_rsrp_dbm{instance=~\"$instance\"}",
+          "legendFormat": "RSRP {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "modem_signal_rsrq_db{instance=~\"$instance\"}",
+          "legendFormat": "RSRQ {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "modem_signal_sinr_db{instance=~\"$instance\"}",
+          "legendFormat": "SINR {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "modem_signal_rssi_dbm{instance=~\"$instance\"}",
+          "legendFormat": "RSSI {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 7,
+      "title": "Month bytes (cumulative, resets at rollover)",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"up\"}",
+          "legendFormat": "up {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"down\"}",
+          "legendFormat": "down {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"total\"}",
+          "legendFormat": "total {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 8,
+      "title": "Archived vs on-modem inbox messages",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_sms_archived{instance=~\"$instance\",box=\"inbox\"}",
+          "legendFormat": "archived {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "modem_sms_inbox_on_modem{instance=~\"$instance\"}",
+          "legendFormat": "on modem {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 9,
+      "title": "Poll errors rate",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, class) (increase(modem_poll_errors_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{instance}} {{class}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    },
+    {
+      "id": 11,
+      "title": "Bytes in selected range",
+      "type": "stat",
+      "description": "increase() of cumulative month bytes over the dashboard time range (follows the time picker; month rollover resets handled as counter resets).",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(modem_month_bytes{instance=~\"$instance\",direction=\"total\"}[$__range])",
+          "legendFormat": "{{instance}} bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "default"
+      },
+      "pluginVersion": "13.4.0"
+    }
+  ],
   "templating": {
     "list": [
       {
         "name": "instance",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "label": null,
+        "hide": 0,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "default"
+        },
         "query": "label_values(modem_up, instance)",
-        "current": { "text": "All", "value": "$__all" },
+        "refresh": 0,
+        "regex": "",
         "includeAll": true,
-        "multi": true
+        "multi": true,
+        "allValue": null,
+        "options": [],
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       }
     ]
   },
-  "panels": [
-    {
-      "id": 1, "type": "stat", "title": "Modem up",
-      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [{ "expr": "modem_up{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
-      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" } }, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
-    },
-    {
-      "id": 2, "type": "stat", "title": "Signal bars",
-      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [{ "expr": "modem_signal_bars{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
-    },
-    {
-      "id": 3, "type": "stat", "title": "Unread SMS (inbox, on modem)",
-      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [{ "expr": "modem_sms_unread{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
-    },
-    {
-      "id": 4, "type": "stat", "title": "Seconds since last poll",
-      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [{ "expr": "time() - modem_poll_last_success_timestamp_seconds{instance=~\"$instance\"}", "legendFormat": "{{instance}}" }],
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
-    },
-    {
-      "id": 5, "type": "stat", "title": "Seconds since last backup",
-      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [{ "expr": "time() - modem_backup_last_success_timestamp_seconds", "legendFormat": "backup" }],
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
-    },
-    {
-      "id": 6, "type": "timeseries", "title": "Signal (dBm / dB)",
-      "gridPos": { "x": 20, "y": 0, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        { "expr": "modem_signal_rsrp_dbm{instance=~\"$instance\"}", "legendFormat": "RSRP {{instance}}" },
-        { "expr": "modem_signal_rsrq_db{instance=~\"$instance\"}", "legendFormat": "RSRQ {{instance}}" },
-        { "expr": "modem_signal_sinr_db{instance=~\"$instance\"}", "legendFormat": "SINR {{instance}}" },
-        { "expr": "modem_signal_rssi_dbm{instance=~\"$instance\"}", "legendFormat": "RSSI {{instance}}" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list" } }
-    },
-    {
-      "id": 7, "type": "timeseries", "title": "Month bytes (cumulative, resets at rollover)",
-      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"up\"}", "legendFormat": "up {{instance}}" },
-        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"down\"}", "legendFormat": "down {{instance}}" },
-        { "expr": "modem_month_bytes{instance=~\"$instance\",direction=\"total\"}", "legendFormat": "total {{instance}}" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list" } }
-    },
-    {
-      "id": 8, "type": "timeseries", "title": "Archived vs on-modem inbox messages",
-      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        { "expr": "modem_sms_archived{instance=~\"$instance\",box=\"inbox\"}", "legendFormat": "archived {{instance}}" },
-        { "expr": "modem_sms_inbox_on_modem{instance=~\"$instance\"}", "legendFormat": "on modem {{instance}}" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list" } }
-    },
-    {
-      "id": 9, "type": "timeseries", "title": "Poll errors rate",
-      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        { "expr": "sum by (instance, class) (increase(modem_poll_errors_total{instance=~\"$instance\"}[5m]))", "legendFormat": "{{instance}} {{class}}" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list" } }
-    },
-    {
-      "id": 10, "type": "timeseries", "title": "Sends / USSD / STK rate",
-      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        { "expr": "increase(modem_sms_sent_total{instance=~\"$instance\"}[1h])", "legendFormat": "sms sent {{instance}}" },
-        { "expr": "increase(modem_ussd_runs_total{instance=~\"$instance\",result=\"success\"}[1h])", "legendFormat": "ussd ok {{instance}}" },
-        { "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"success\"}[1h])", "legendFormat": "stk ok {{instance}}" },
-        { "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"blocked_cmdtype\"}[1h])", "legendFormat": "stk blocked {{instance}}" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list" } }
-    }
-  ]
+  "annotations": {
+    "list": []
+  }
 }
