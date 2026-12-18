@@ -577,7 +577,7 @@ class Store:
                        MAX(first_seen_at) AS last_at,
                        MAX(batch_id) AS last_batch,
                        MAX({_MODEM_DATE_KEY}) AS last_modem_at,
-                       SUM(CASE WHEN read=0 AND user_read_at IS NULL AND present_on_modem=1
+                       SUM(CASE WHEN read=0 AND user_read_at IS NULL
                                 THEN 1 ELSE 0 END) AS unread
                 FROM messages {where}
                 GROUP BY instance_id, phone
@@ -1224,7 +1224,7 @@ class Store:
         with self._lock:
             row = self._conn.execute(
                 "SELECT COALESCE(SUM(CASE WHEN read=0 AND user_read_at IS NULL "
-                "AND present_on_modem=1 THEN 1 ELSE 0 END), 0) AS n "
+                "THEN 1 ELSE 0 END), 0) AS n "
                 f"FROM messages {where}",
                 params,
             ).fetchone()

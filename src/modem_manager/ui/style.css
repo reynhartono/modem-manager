@@ -80,7 +80,8 @@ textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 
 .conv-pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); padding-right: 14px; }
 .thread-pane { display: flex; flex-direction: column; min-height: 0; padding-left: 14px; }
 #conv-list { flex: 1; min-height: 0; overflow-y: auto; }
-.pane-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.pane-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.pane-head #msg-refresh { margin-left: auto; }
 .filter-row { display: flex; gap: 8px; margin-bottom: 10px; }
 .filter-row select { flex: 1; min-width: 0; }
 #msg-search { width: 100%; margin-bottom: 10px; }

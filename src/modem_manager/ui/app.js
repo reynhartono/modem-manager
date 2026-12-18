@@ -278,7 +278,6 @@ async function loadConversations(reset) {
     }
     convOffset += fetched;
     convLoaded = true;
-    $("conv-count").textContent = `${Math.min(convOffset, convTotal)} / ${convTotal}`;
     if (!list.children.length) list.innerHTML = `<p class="muted" style="padding:12px">${convQuery ? "No matches." : "No conversations."}</p>`;
   } finally {
     convLoading = false;

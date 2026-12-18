@@ -113,6 +113,17 @@ def test_list_order_second_sort_is_modem_date(tmp_path) -> None:
     store.close()
 
 
+def test_conversation_unread_ignores_present_on_modem(tmp_path) -> None:
+    store = Store(tmp_path / "a.db")
+    msg_id, _ = store.upsert_message(
+        "modem-1",
+        make_message(phone="+155****8888", content="cleaned copy", modem_index="40055"),
+    )
+    store.set_present_by_modem_index("modem-1", "40055", False)
+    assert store.get_message(msg_id)["user_read_at"] is None
+    assert store.conversations_unread_total(instance_id="modem-1") == 1
+
+
 def test_mark_conversation_read_up_to_excludes_newer_arrivals(tmp_path) -> None:
     store = Store(tmp_path / "a.db")
     id1, _ = store.upsert_message(
