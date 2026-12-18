@@ -41,3 +41,19 @@ groups:
         annotations:
           summary: "modem-manager backup is stale"
           description: "No successful archive snapshot in over 36 hours."
+      - alert: ModemSmsStorageFull
+        expr: modem_sms_storage_full == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modem {{ $labels.instance }} SMS storage is full"
+          description: "The modem reports its SMS storage is full; incoming SMS may be rejected until space is freed."
+      - alert: ModemSimLocked
+        expr: modem_simlock_enabled == 1 and modem_simlock_remain_times == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modem {{ $labels.instance }} SIM is locked"
+          description: "SIM lock attempts are exhausted; the modem needs a PUK unlock on the stock UI."
