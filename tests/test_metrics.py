@@ -152,4 +152,5 @@ def test_alert_rules_valid() -> None:
         "ModemBackupStale",
         "ModemSmsStorageFull",
         "ModemSimLocked",
+        "ModemDataSwitchOff",
     ]

@@ -57,3 +57,11 @@ groups:
         annotations:
           summary: "Modem {{ $labels.instance }} SIM is locked"
           description: "SIM lock attempts are exhausted; the modem needs a PUK unlock on the stock UI."
+      - alert: ModemDataSwitchOff
+        expr: modem_dataswitch_enabled == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Modem {{ $labels.instance }} mobile data switch is off"
+          description: "The modem reports dataswitch=off while the data connection may be expected up; check the mobile data setting on the stock UI."
