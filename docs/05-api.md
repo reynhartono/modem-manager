@@ -62,9 +62,11 @@ except `/metrics`. All endpoints except `/health` and `/metrics` require
   full sync on every enabled poller (`{commands: [{instance_id,
   command_id}]}`); the Messages refresh button uses this.
 - `GET /modems` includes `device_state`: the latest adapter snapshot
-  (SIM/PIN-lock state, SMS-storage-full flag, serving carrier/PLMN/RAT,
-  antenna, SMSC, modem-clock TZ offset + source), refreshed on every
-  status poll.
+  (device identity with IMEI/IMSI/ICCID masked, SIM/PIN-lock state,
+  SMS-storage-full flag, serving carrier/PLMN/RAT, antenna, SMSC,
+  dataswitch/connection state, WiFi state + client count, firmware-update
+  and last-send status, monthly-cap settings, modem-clock TZ offset +
+  source), refreshed on every status poll.
 - `GET /contacts?instance=` — phonebook snapshot
   `[{instance_id, number, name}]`, refreshed hourly and on poll-now;
   exact-number matches label conversations in the UI.

@@ -113,6 +113,7 @@ with samples — they are append-only ground truth (§ Raw capture).
 `instance_id`, `period_start`, `up_bytes`, `down_bytes`, `total_bytes`,
 `session_up_bytes`, `session_down_bytes`, `rate_up_bps`, `rate_down_bps`
 (live counters/rates from `traffic_statistics`),
+`session_connect_seconds`, `total_connect_seconds` (live connect uptimes),
 `captured_at`, `raw_capture_id` (latest capture; earlier captures remain in
 `raw_captures`). One row per (instance, period) updated in place
 with the latest cumulative counters — deltas are computed at query time.
