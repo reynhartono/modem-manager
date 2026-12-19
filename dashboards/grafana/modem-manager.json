@@ -1598,8 +1598,8 @@
     {
       "id": 23,
       "title": "Serving cell",
-      "type": "stat",
-      "description": "Current serving cell id (decimal; changes on reselection). Identity labels: modem_cell_info.",
+      "type": "state-timeline",
+      "description": "Serving cell id over time (from modem_serving_cell_id); a new band appears on reselection. Identity labels: modem_cell_info.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1610,7 +1610,7 @@
         {
           "refId": "A",
           "expr": "modem_serving_cell_id{instance=~\"$instance\"}",
-          "instant": true,
+          "legendFormat": "cell {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
@@ -1620,10 +1620,9 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "mappings": [],
-          "decimals": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -1637,11 +1636,16 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "value",
-        "wideLayout": true
+        "alignValue": "center",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": false,
+        "rowHeight": 0.9,
+        "showValue": "auto"
       }
     }
   ],
