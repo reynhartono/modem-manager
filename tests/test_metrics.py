@@ -11,6 +11,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from fake_adapter import FakeAdapter
+from modem_manager.adapters.base import SignalInfo
 from modem_manager.api import create_app
 from modem_manager.poller import ModemPoller, PollSettings
 from modem_manager.store import Store
@@ -110,6 +111,7 @@ def test_device_state_metrics(tmp_path) -> None:
         }
     poller = ModemPoller(store, fake, PollSettings())
     poller.poll_status_once()
+    store.add_signal_sample("modem-1", SignalInfo(cell_id="13580360", pci="295"))
     assert store.get_device_state("modem-1")["sms_storage_full"] == 1
     assert store.list_contacts("modem-1")[0]["name"] == "Test Contact"
     text = render_metrics(store, {"modem-1": poller})
@@ -117,6 +119,9 @@ def test_device_state_metrics(tmp_path) -> None:
     assert 'modem_sim_state_info{instance="modem-1",state="1"} 1' in text
     assert 'modem_dataswitch_enabled{instance="modem-1"} 1' in text
     assert 'modem_wlan_clients{instance="modem-1"} 2' in text
+    assert 'modem_serving_cell_id{instance="modem-1"} 13580360' in text
+    assert 'modem_cell_info{instance="modem-1",cell_id="13580360",enb="53048",cell="72",pci="295"} 1' in text
+    assert 'modem_serving_pci{instance="modem-1"} 295' in text
     assert 'modem_network_info{instance="modem-1",carrier="Test Carrier",plmn="51010"' in text
 
 

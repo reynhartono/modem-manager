@@ -159,6 +159,36 @@ def render_metrics(
                         "Connection uptime seconds (live counters).",
                     )
 
+        signal = store.latest_signal(instance_id) or {}
+        try:
+            cell_num = int(str(signal["cell_id"])) if signal.get("cell_id") is not None else None
+        except (TypeError, ValueError):
+            cell_num = None
+        if cell_num is not None:
+            r.add(
+                "modem_serving_cell_id", {"instance": instance_id}, cell_num, "gauge",
+                "Serving cell identity (decimal cell_id).",
+            )
+            r.add(
+                "modem_cell_info",
+                {
+                    "instance": instance_id,
+                    "cell_id": str(cell_num),
+                    "enb": str(cell_num >> 8),
+                    "cell": str(cell_num & 0xFF),
+                    "pci": str(signal.get("pci") or ""),
+                },
+                1, "gauge", "Serving cell identity (info metric).",
+            )
+        if signal.get("pci") is not None:
+            try:
+                r.add(
+                    "modem_serving_pci", {"instance": instance_id},
+                    int(str(signal["pci"])), "gauge", "Serving cell PCI.",
+                )
+            except (TypeError, ValueError):
+                pass
+
         device_state = store.get_device_state(instance_id) or {}
         for metric, key, help_text in (
             ("modem_simlock_enabled", "simlock_enable", "SIM lock enabled on modem (1/0)."),
