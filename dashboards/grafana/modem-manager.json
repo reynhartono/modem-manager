@@ -1577,6 +1577,36 @@
           "values": false
         }
       }
+    },
+    {
+      "id": 23,
+      "title": "Serving cell",
+      "type": "table",
+      "description": "Current serving cell identity (changes on reselection).",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "modem_cell_info{instance=~\"$instance\"}",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
     }
   ],
   "templating": {
