@@ -1102,7 +1102,7 @@
       "id": 14,
       "title": "Network info",
       "type": "table",
-      "description": "Serving network reported by the modem, long format: one row per key (modem_network_info_value series).",
+      "description": "Serving network reported by the modem, long format: label_replace queries reshape the existing modem_network_info series into modem/key/value rows.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1112,7 +1112,34 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "modem_network_info_value{instance=~\"$instance\"}",
+          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"carrier\", \"\", \"\"), \"value\", \"$1\", \"carrier\", \"(.*)\")",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"plmn\", \"\", \"\"), \"value\", \"$1\", \"plmn\", \"(.*)\")",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"rat\", \"\", \"\"), \"value\", \"$1\", \"rat\", \"(.*)\")",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"state\", \"\", \"\"), \"value\", \"$1\", \"state\", \"(.*)\")",
           "instant": true,
           "datasource": {
             "type": "prometheus",
@@ -1142,6 +1169,62 @@
               {
                 "id": "byName",
                 "options": "Value"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "carrier"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "plmn"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "rat"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "state"
               }
             ],
             "properties": [
