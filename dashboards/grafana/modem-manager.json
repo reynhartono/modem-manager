@@ -1117,7 +1117,8 @@
           "datasource": {
             "type": "prometheus",
             "uid": "default"
-          }
+          },
+          "format": "table"
         },
         {
           "refId": "B",
@@ -1126,7 +1127,8 @@
           "datasource": {
             "type": "prometheus",
             "uid": "default"
-          }
+          },
+          "format": "table"
         },
         {
           "refId": "C",
@@ -1135,7 +1137,8 @@
           "datasource": {
             "type": "prometheus",
             "uid": "default"
-          }
+          },
+          "format": "table"
         },
         {
           "refId": "D",
@@ -1144,7 +1147,8 @@
           "datasource": {
             "type": "prometheus",
             "uid": "default"
-          }
+          },
+          "format": "table"
         }
       ],
       "fieldConfig": {
@@ -1239,6 +1243,34 @@
               {
                 "id": "byName",
                 "options": "state"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "exported_instance"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
+                "options": "job"
               }
             ],
             "properties": [
