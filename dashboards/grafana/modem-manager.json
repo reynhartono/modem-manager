@@ -110,9 +110,18 @@
           }
         },
         {
+          "refId": "E",
+          "expr": "increase(modem_sms_received_total{instance=~\"$instance\"}[1h])",
+          "legendFormat": "sms received {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "default"
+          }
+        },
+        {
           "refId": "B",
           "expr": "increase(modem_ussd_runs_total{instance=~\"$instance\",result=\"success\"}[1h])",
-          "legendFormat": "ussd ok {{instance}}",
+          "legendFormat": "ussd {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
@@ -121,7 +130,7 @@
         {
           "refId": "C",
           "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"success\"}[1h])",
-          "legendFormat": "stk ok {{instance}}",
+          "legendFormat": "stk {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
@@ -131,15 +140,6 @@
           "refId": "D",
           "expr": "increase(modem_stk_runs_total{instance=~\"$instance\",result=\"blocked_cmdtype\"}[1h])",
           "legendFormat": "stk blocked {{instance}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "default"
-          }
-        },
-        {
-          "refId": "E",
-          "expr": "increase(modem_sms_received_total{instance=~\"$instance\"}[1h])",
-          "legendFormat": "sms received {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
