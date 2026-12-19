@@ -173,6 +173,7 @@ MIGRATIONS: list[str] = [
         network_type TEXT,
         band TEXT,
         cell_id TEXT,
+        pci TEXT,
         plmn TEXT,
         operator TEXT,
         raw_capture_id INTEGER REFERENCES raw_captures(id),
@@ -336,6 +337,14 @@ class Store:
                     self._conn.execute(
                         f"ALTER TABLE traffic_stats ADD COLUMN {col} INTEGER"
                     )
+            scols = {
+                r[1]
+                for r in self._conn.execute("PRAGMA table_info(signal_samples)")
+            }
+            if "pci" not in scols:
+                self._conn.execute(
+                    "ALTER TABLE signal_samples ADD COLUMN pci TEXT"
+                )
             self._conn.execute("DROP INDEX IF EXISTS idx_messages_pull")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_batch "
@@ -719,14 +728,14 @@ class Store:
                 """
                 INSERT INTO signal_samples
                     (instance_id, ts, rsrp_dbm, rsrq_db, sinr_db, rssi_dbm,
-                     signal_bars, network_type, band, cell_id, plmn, operator,
+                     signal_bars, network_type, band, cell_id, pci, plmn, operator,
                      raw_capture_id, status_capture_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     instance_id, ts, signal.rsrp_dbm, signal.rsrq_db,
                     signal.sinr_db, signal.rssi_dbm, signal.signal_bars,
-                    signal.network_type, signal.band, signal.cell_id,
+                    signal.network_type, signal.band, signal.cell_id, signal.pci,
                     signal.plmn, signal.operator, cap_id, status_cap_id,
                 ),
             )

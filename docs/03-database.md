@@ -99,7 +99,7 @@ Retention: same as messages/USSD (audit value).
 ### `signal_samples`
 
 `id`, `instance_id`, `ts`, `rsrp_dbm`, `rsrq_db`, `sinr_db`, `rssi_dbm`,
-`signal_bars`, `network_type`, `band`, `cell_id`, `plmn`, `operator`,
+`signal_bars`, `network_type`, `band`, `cell_id`, `pci`, `plmn`, `operator`,
 `raw_capture_id`, `status_capture_id` (nullable; set when
 `monitoring/status` was fetched in the same cycle)
 (all nullable except ids/ts). Short-window buffer for API `/status`

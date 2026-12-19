@@ -356,6 +356,7 @@ class HuaweiAdapter(ModemAdapter):
         cell_id = _pick(sta, ("cellid", "cell_id", "cid")) or _pick(
             sig, ("cell_id", "cellid", "cid")
         )
+        pci = _pick(sig, ("pci",)) or _pick(sta, ("pci",))
         signal_bars = _as_int(_pick(sig, ("signalbar", "signalbars", "bars")))
         if signal_bars is None:  # B310-class: bars live in monitoring/status
             signal_bars = _as_int(_pick(sta, ("signalicon", "maxsignal")))
@@ -368,6 +369,7 @@ class HuaweiAdapter(ModemAdapter):
             network_type=str(network_type) if network_type is not None else None,
             band=str(band) if band is not None else None,
             cell_id=str(cell_id) if cell_id is not None else None,
+            pci=str(pci) if pci is not None else None,
             plmn=str(plmn) if plmn is not None else None,
             operator=str(operator) if operator is not None else None,
             raw_capture=self._last_capture(caps, "device/signal"),

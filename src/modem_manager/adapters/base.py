@@ -83,6 +83,7 @@ class SignalInfo:
     network_type: str | None = None
     band: str | None = None
     cell_id: str | None = None
+    pci: str | None = None
     plmn: str | None = None
     operator: str | None = None
     raw_capture: RawCapture | None = None

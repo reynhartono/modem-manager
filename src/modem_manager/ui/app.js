@@ -716,8 +716,19 @@ async function loadStatus() {
   const byId = new Map((health.modems || []).map((m) => [m.id, m]));
   let backupTs = null;
   try { backupTs = parseMetrics(await apiText("/metrics"))("modem_backup_last_success_timestamp_seconds", {}); } catch (_) { /* optional */ }
+  const samplesById = new Map();
+  await Promise.all(instances.map(async (inst) => {
+    try {
+      const since = Math.floor(Date.now() / 1000) - 3600;
+      const data = await api(`/modems/${encodeURIComponent(inst.id)}/signal?since=${since}&limit=50`);
+      const arr = data.samples || [];
+      if (arr.length) samplesById.set(inst.id, arr[arr.length - 1]);
+    } catch (_) { /* cell rows omitted */ }
+  }));
   $("status-bodies").innerHTML = (backupTs ? `<p class="muted">Last backup ${fmtTime(backupTs)}</p>` : "") + instances.map((inst) => {
     const h = byId.get(inst.id) || {};
+    const sample = samplesById.get(inst.id) || null;
+    const cidNum = sample?.cell_id != null ? Number(sample.cell_id) : NaN;
     return `<div class="card">
       <div class="cardhead"><h2>${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span></div>
       <div class="kv">
@@ -725,6 +736,13 @@ async function loadStatus() {
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
         ${inst.device_state?.carrier_full || inst.device_state?.carrier_short ? `<div><span>Carrier</span><b>${esc(inst.device_state.carrier_full || inst.device_state.carrier_short)}</b></div>` : ""}
         ${dsRow("Serial", inst.device_state?.serial_number)}
+        ${dsRow("IMEI", inst.device_state?.imei_masked)}
+        ${dsRow("IMSI", inst.device_state?.imsi_masked)}
+        ${dsRow("ICCID", inst.device_state?.iccid_masked)}
+        ${sample?.cell_id ? `<div><span>Cell ID</span><b>${esc(sample.cell_id)}${Number.isFinite(cidNum) ? ` (0x${cidNum.toString(16).toUpperCase()})` : ""}</b></div>` : ""}
+        ${Number.isFinite(cidNum) ? `<div><span>eNB / Cell</span><b>${Math.floor(cidNum / 256)} / ${cidNum % 256}</b></div>` : ""}
+        ${dsRow("PCI", sample?.pci)}
+        ${dsRow("Band", sample?.band)}
         ${dsRow("Hardware", inst.device_state?.hardware_version)}
         ${dsRow("WAN IP", inst.device_state?.wan_ip)}
         ${dsRow("WAN IPv6", inst.device_state?.wan_ipv6)}

@@ -73,7 +73,7 @@ class StubDevice:
     def signal(self):
         # Firmware-shaped values (live-verified Phase 1): units, cell_id.
         return {"rsrp": "-82dBm", "rsrq": "-7dB", "sinr": "2dB",
-                "rssi": "-53dBm", "cell_id": "13580360", "mode": "7"}
+                "rssi": "-53dBm", "cell_id": "13580360", "pci": "295", "mode": "7"}
 
 
 class StubSntp:
@@ -232,6 +232,7 @@ def test_status_mapping() -> None:
     assert status.rssi_dbm == -53
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
+    assert status.pci == "295"
     assert status.network_type == "19"
 
 
