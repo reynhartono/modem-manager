@@ -106,7 +106,8 @@ def test_device_state_metrics(tmp_path) -> None:
         "sms_storage_full": 1, "unread_message": 0,
         "carrier_full": "Test Carrier", "carrier_short": "TestC",
         "plmn_numeric": "51010", "rat": "LTE", "reg_state": "1", "lte_band": "3",
-    }
+        "dataswitch_enabled": 1, "wifi_enabled": 1, "wifi_clients": 2,
+        }
     poller = ModemPoller(store, fake, PollSettings())
     poller.poll_status_once()
     assert store.get_device_state("modem-1")["sms_storage_full"] == 1
@@ -114,6 +115,8 @@ def test_device_state_metrics(tmp_path) -> None:
     text = render_metrics(store, {"modem-1": poller})
     assert 'modem_sms_storage_full{instance="modem-1"} 1' in text
     assert 'modem_sim_state_info{instance="modem-1",state="1"} 1' in text
+    assert 'modem_dataswitch_enabled{instance="modem-1"} 1' in text
+    assert 'modem_wlan_clients{instance="modem-1"} 2' in text
     assert 'modem_network_info{instance="modem-1",carrier="Test Carrier",plmn="51010"' in text
 
 

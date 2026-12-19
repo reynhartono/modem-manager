@@ -166,6 +166,13 @@ def render_metrics(
             ("modem_sim_pin_attempts_remaining", "sim_pin_times", "SIM PIN attempts remaining."),
             ("modem_sim_puk_attempts_remaining", "sim_puk_times", "SIM PUK attempts remaining."),
             ("modem_sms_storage_full", "sms_storage_full", "Modem SMS storage full flag (1/0)."),
+            ("modem_dataswitch_enabled", "dataswitch_enabled", "Mobile data switch enabled (1/0)."),
+            ("modem_wlan_clients", "wifi_clients", "WiFi stations associated."),
+            ("modem_wifi_enabled", "wifi_enabled", "WiFi radio enabled (1/0)."),
+            ("modem_update_download_progress_percent", "update_progress", "Firmware update download progress percent."),
+            ("modem_sms_send_succeeded", "send_succeeded", "Last SMS send_status succeeded count."),
+            ("modem_sms_send_failed", "send_failed", "Last SMS send_status failed count."),
+            ("modem_sms_send_total", "send_total", "Last SMS send_status total count."),
         ):
             if device_state.get(key) is not None:
                 r.add(metric, {"instance": instance_id}, device_state[key], "gauge", help_text)

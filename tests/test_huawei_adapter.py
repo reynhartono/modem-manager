@@ -59,6 +59,9 @@ class StubDevice:
     def __init__(self) -> None:
         self.raise_exc: Exception | None = None
 
+    def information(self):
+        return {"SerialNumber": "SN123456", "HardwareVersion": "HW1", "IMEI": "123456789012345", "IMSI": "510100123456789", "ICCID": "8986001234567890123", "WanIPAddress": "10.0.0.2", "WanIPv6Address": "2001:db8::1", "Msisdn": "+62000"}
+
     def antenna_status(self):
         return {"antenna1_status": "1", "antenna2_status": "0"}
 
@@ -98,7 +101,31 @@ class StubPb:
         ]}}
 
 
+class StubDialUp:
+    def connection(self):
+        return {"ConnectMode": "3", "auto_dial_switch": "1", "pdp_always_on": "1"}
+
+    def mobile_dataswitch(self):
+        return {"dataswitch": "1"}
+
+
+class StubWLan:
+    def host_list(self):
+        return {"Hosts": [{"MacAddress": "00:11:22:33:44:55"}, {"MacAddress": "00:11:22:33:44:66"}]}
+
+    def basic_settings(self):
+        return {"WifiEnable": "1", "WifiHide": "0", "WifiChannel": "6", "WifiMode": "11bgn", "SSID": "TestNet"}
+
+
+class StubOnlineUpdate:
+    def status(self):
+        return {"CurrentComponentStatus": "1", "DownloadProgress": "40", "autodownload": "1"}
+
+
 class StubNet:
+    def csps_state(self):
+        return {"CSState": "1", "PSState": "1"}
+
     def current_plmn(self):
         return {"FullName": "Test Carrier", "ShortName": "TestC", "Numeric": "51010", "Rat": "LTE", "State": "1"}
 
@@ -126,6 +153,9 @@ class StubMonitoring:
             "CurrentConnectTime": "3600", "TotalConnectTime": "7200",
         }
 
+    def start_date(self):
+        return {"StartDay": "1", "DataLimit": "102400", "turnoffdataswitch": "0"}
+
     def check_notifications(self):
         return {"OnlineUpdateStatus": "0", "SmsStorageFull": "1", "UnreadMessage": "2"}
 
@@ -138,6 +168,9 @@ class StubSms:
         self.sms_count_exc: Exception | None = None
         self.sms_count_calls = 0
         self.on_list = None  # callback simulating the capture hook
+
+    def send_status(self):
+        return {"CurIndex": "1", "TotalCount": "2", "SucPhone": "+15550001001", "FailPhone": ""}
 
     def config(self):
         return {"Sca": "+62000", "SaveMode": "0", "SendType": "1", "UseSReport": "1", "Validity": "167"}
@@ -161,6 +194,9 @@ class StubClient:
         self.s_ntp = StubSntp()
         self.pb = StubPb()
         self.net = StubNet()
+        self.dial_up = StubDialUp()
+        self.wlan = StubWLan()
+        self.online_update = StubOnlineUpdate()
         self.pin = StubPin()
         self.monitoring = StubMonitoring()
         self.sms = StubSms()
@@ -236,6 +272,15 @@ def test_device_state_parsing() -> None:
     assert state["lte_band"] == "3"
     assert state["antenna1_status"] == "1"
     assert state["smsc"] == "+62000"
+    assert state["serial_number"] == "SN123456"
+    assert state["imei_masked"].endswith("2345") and "*" in state["imei_masked"]
+    assert "msisdn" not in state
+    assert state["dataswitch_enabled"] == 1
+    assert state["wifi_clients"] == 2
+    assert state["update_progress"] == 40
+    assert state["send_succeeded"] == 1
+    assert state["send_failed"] == 0
+    assert state["month_data_limit"] == "102400"
 
 
 def test_traffic_mapping_prefers_month_counters() -> None:

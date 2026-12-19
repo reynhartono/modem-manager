@@ -386,6 +386,24 @@ class HuaweiAdapter(ModemAdapter):
             v = _pick(d, (key,))
             return None if v is None else str(v)
 
+        def _masked(v: Any) -> str | None:
+            if v is None:
+                return None
+            s = str(v).strip()
+            return ("*" * (len(s) - 4) + s[-4:]) if len(s) > 4 else "***"
+
+        def _count_of(v: Any) -> int | None:
+            if v is None:
+                return None
+            if isinstance(v, list):
+                return len(v)
+            if isinstance(v, dict):
+                return 1
+            s = str(v).strip()
+            if not s:
+                return 0
+            return int(s) if s.isdigit() else s.count(",") + 1
+
         pin = _section(lambda: self._client.pin.status())
         lock = _section(lambda: self._client.pin.simlock())
         notes = _section(lambda: self._client.monitoring.check_notifications())
@@ -393,6 +411,29 @@ class HuaweiAdapter(ModemAdapter):
         netmode = _section(lambda: self._client.net.net_mode())
         antenna = _section(lambda: self._client.device.antenna_status())
         smscfg = _section(lambda: self._client.sms.config())
+        ident = _section(lambda: self._client.device.information())
+        conn = _section(lambda: self._client.dial_up.connection())
+        dsw = _section(lambda: self._client.dial_up.mobile_dataswitch())
+        csps = _section(lambda: self._client.net.csps_state())
+        upd = _section(lambda: self._client.online_update.status())
+        sendst = _section(lambda: self._client.sms.send_status())
+        wifibasic = _section(lambda: self._client.wlan.basic_settings())
+        monthlim = _section(lambda: self._client.monitoring.start_date())
+        wifi_clients: int | None = None
+        try:
+            hosts_data, _caps = self._call(lambda: self._client.wlan.host_list())
+            hosts_val: Any = hosts_data
+            if isinstance(hosts_data, dict):
+                hosts_val = _pick(_lower_dict(hosts_data), ("hosts",))
+            if isinstance(hosts_val, list):
+                wifi_clients = len(hosts_val)
+            elif isinstance(hosts_val, dict):
+                inner = next((v for v in hosts_val.values() if isinstance(v, list)), None)
+                wifi_clients = len(inner) if inner is not None else 1
+            elif hosts_val is not None:
+                wifi_clients = _as_int(hosts_val)
+        except ModemError:
+            wifi_clients = None
         state: dict[str, Any] = {
             "sim_state": _str(pin, "simstate"),
             "pin_opt_state": _str(pin, "pinoptstate"),
@@ -417,6 +458,35 @@ class HuaweiAdapter(ModemAdapter):
             "sms_save_mode": _str(smscfg, "savemode"),
             "sms_send_type": _str(smscfg, "sendtype"),
             "sms_validity": _str(smscfg, "validity"),
+            "serial_number": _str(ident, "serialnumber"),
+            "hardware_version": _str(ident, "hardwareversion"),
+            "wan_ip": _str(ident, "wanipaddress"),
+            "wan_ipv6": _str(ident, "wanipv6address"),
+            "imei_masked": _masked(_pick(ident, ("imei",))),
+            "imsi_masked": _masked(_pick(ident, ("imsi",))),
+            "iccid_masked": _masked(_pick(ident, ("iccid",))),
+            "dataswitch_enabled": _as_int(_pick(dsw, ("dataswitch",))),
+            "dial_connect_mode": _str(conn, "connectmode"),
+            "dial_auto_switch": _str(conn, "auto_dial_switch"),
+            "pdp_always_on": _str(conn, "pdp_always_on"),
+            "cs_state": _str(csps, "csstate"),
+            "ps_state": _str(csps, "psstate"),
+            "update_status": _str(upd, "currentcomponentstatus"),
+            "update_progress": _as_int(_pick(upd, ("downloadprogress",))),
+            "update_autodownload": _str(upd, "autodownload"),
+            "send_index": _as_int(_pick(sendst, ("curindex",))),
+            "send_total": _as_int(_pick(sendst, ("totalcount",))),
+            "send_succeeded": _count_of(sendst.get("sucphone")),
+            "send_failed": _count_of(sendst.get("failphone")),
+            "wifi_enabled": _as_int(_pick(wifibasic, ("wifienable",))),
+            "wifi_hidden": _as_int(_pick(wifibasic, ("wifihide",))),
+            "wifi_channel": _str(wifibasic, "wifichannel"),
+            "wifi_mode": _str(wifibasic, "wifimode"),
+            "wifi_ssid": _str(wifibasic, "ssid") or _str(wifibasic, "wifissid"),
+            "wifi_clients": wifi_clients,
+            "month_start_day": _str(monthlim, "startday"),
+            "month_data_limit": _str(monthlim, "datalimit"),
+            "month_turnoff_switch": _str(monthlim, "turnoffdataswitch"),
         }
         return {k: v for k, v in state.items() if v is not None}
 

@@ -109,6 +109,9 @@ class FakeAdapter(ModemAdapter):
             "plmn_numeric": "51010", "rat": "LTE", "reg_state": "1",
             "lte_band": "3", "network_band": "", "network_mode": "LTE",
             "antenna1_status": "1", "antenna2_status": "1", "smsc": "+62000",
+            "dataswitch_enabled": 1, "wifi_enabled": 1, "wifi_clients": 2,
+            "wifi_ssid": "TestNet", "update_progress": 0,
+            "send_total": 2, "send_succeeded": 2, "send_failed": 0,
         }))
 
     def get_traffic(self) -> TrafficStat:
