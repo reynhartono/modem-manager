@@ -22,13 +22,13 @@ api:
   token_env: API_TOKEN     # Bearer token; required
 
 modems:
-  - id: modem-1
+  modem-1:                 # key = instance id (map; order = poller start order)
     brand: huawei          # huawei | zte | netgear | glinet | tplink
     url_env: MODEM_1_URL
     username_env: MODEM_1_USERNAME
     password_env: MODEM_1_PASSWORD
     enabled: true
-  - id: modem-2
+  modem-2:
     brand: zte
     url_env: MODEM_2_URL
     username_env: MODEM_2_USERNAME
