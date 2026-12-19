@@ -123,8 +123,6 @@ def test_device_state_metrics(tmp_path) -> None:
     assert 'modem_cell_info{instance="modem-1",cell_id="13580360",enb="53048",cell="72",pci="295"} 1' in text
     assert 'modem_serving_pci{instance="modem-1"} 295' in text
     assert 'modem_network_info{instance="modem-1",carrier="Test Carrier",plmn="51010"' in text
-    assert 'modem_network_info_value{instance="modem-1",key="carrier",value="Test Carrier"} 1' in text
-    assert 'modem_network_info_value{instance="modem-1",key="plmn",value="51010"} 1' in text
 
 
 def test_dashboard_json_valid() -> None:

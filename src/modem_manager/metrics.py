@@ -233,19 +233,6 @@ def render_metrics(
                 },
                 1, "gauge", "Serving network reported by modem (info metric).",
             )
-            for key, val in (
-                ("carrier", carrier),
-                ("plmn", plmn),
-                ("rat", rat_label),
-                ("state", reg_state),
-            ):
-                if val:
-                    r.add(
-                        "modem_network_info_value",
-                        {"instance": instance_id, "key": key, "value": val},
-                        1, "gauge",
-                        "Serving network reported by modem (long-format info).",
-                    )
 
         if state.get("last_poll_at"):
             r.add(
