@@ -1599,7 +1599,7 @@
       "id": 23,
       "title": "Serving cell",
       "type": "state-timeline",
-      "description": "Serving cell id over time (from modem_serving_cell_id); a new band appears on reselection. Identity labels: modem_cell_info.",
+      "description": "Serving cell id over time (from modem_serving_cell_id); each known cell id gets its own threshold color. New cells fall into the nearest lower step until added here. Identity labels: modem_cell_info.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1620,15 +1620,27 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#3274D9",
                 "value": null
+              },
+              {
+                "color": "#FF9830",
+                "value": 13580360
+              },
+              {
+                "color": "#37872A",
+                "value": 13751574
+              },
+              {
+                "color": "#B877D9",
+                "value": 13751575
               }
             ]
           }
