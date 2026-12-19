@@ -81,6 +81,19 @@ function fmtConvDate(conv) {
   }
   return "";
 }
+function fmtAgo(ts) {
+  if (!ts) return "—";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+function fmtDuration(sec) {
+  if (sec == null) return "—";
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
 function fmtBytes(n) {
   if (n == null) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -191,6 +204,9 @@ async function loadDashboard() {
       `<div class="seg ${i < bars ? "on" : ""}" style="height:${8 + (i + 1) * 6}px"></div>`).join("");
     const up = metric("modem_month_bytes", { instance: inst.id, direction: "up" });
     const down = metric("modem_month_bytes", { instance: inst.id, direction: "down" });
+    const rateUp = metric("modem_traffic_rate_bytes_per_second", { instance: inst.id, direction: "up" });
+    const rateDown = metric("modem_traffic_rate_bytes_per_second", { instance: inst.id, direction: "down" });
+    const connectSec = metric("modem_traffic_connect_seconds", { instance: inst.id, kind: "session" });
     const unread = metric("modem_sms_unread", { instance: inst.id });
     const arch = (box) => metric("modem_sms_archived", { instance: inst.id, box });
     const maxBar = Math.max(up || 0, down || 0, 1);
@@ -198,7 +214,7 @@ async function loadDashboard() {
       `<div class="tbar ${cls}"><div class="lbl"><span>${lbl}</span><b>${fmtBytes(val)}</b></div><div class="track"><div class="fill" style="width:${val == null ? 0 : Math.round((val / maxBar) * 100)}%"></div></div></div>`;
     cards.push(`
       <div class="card span2">
-        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span></div>
+        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span>${inst.device_state?.dataswitch_enabled === 0 ? '<span class="pill bad">Mobile data off</span>' : ""}${inst.device_state?.sms_storage_full === 1 ? '<span class="pill bad">SMS storage full</span>' : ""}${inst.device_state?.simlock_enable === 1 && inst.device_state?.simlock_remain_times === 0 ? '<span class="pill bad">SIM locked</span>' : ""}</div>
         <div class="signal-row">
           <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
           <div class="gauge">${gauge}</div>
@@ -207,6 +223,11 @@ async function loadDashboard() {
             <div><span>SINR</span><b>${last.sinr_db ?? "—"} dB</b></div>
             <div><span>Network</span><b>${esc(last.network_type || "—")}${last.band ? " · " + esc(last.band) : ""}</b></div>
             <div><span>Sampled</span><b>${fmtClock(last.sampled_at)}</b></div>
+            <div><span>Model</span><b>${esc(inst.model || "—")}</b></div>
+            <div><span>Carrier</span><b>${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</b></div>
+            <div><span>Rate</span><b>${rateUp != null || rateDown != null ? `${fmtBytes(rateUp || 0)}/s up · ${fmtBytes(rateDown || 0)}/s down` : "—"}</b></div>
+            <div><span>Session</span><b>${fmtDuration(connectSec)}</b></div>
+            <div><span>Poll</span><b>${fmtAgo(inst.last_poll_at)}</b></div>
           </div>
         </div>
         <canvas class="spark" data-spark="${esc(inst.id)}" width="720" height="110"></canvas>

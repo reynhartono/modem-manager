@@ -39,6 +39,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.45 sy
 .pagehead h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
 .sub { margin: 2px 0 0; color: var(--muted); }
 .pill { font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--panel); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.pill.bad { border-color: #b91c1c; color: #b91c1c; }
 
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
