@@ -1610,7 +1610,7 @@
         {
           "refId": "A",
           "expr": "modem_cell_info{instance=~\"$instance\"}",
-          "legendFormat": "cell {{cell_id}} \u00b7 PCI {{pci}}",
+          "legendFormat": "{{instance}} \u00b7 cell {{cell_id}} \u00b7 PCI {{pci}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
