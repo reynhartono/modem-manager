@@ -461,6 +461,16 @@ class HuaweiAdapter(ModemAdapter):
             "imei": _str(ident, "imei"),
             "imsi": _str(ident, "imsi"),
             "iccid": _str(ident, "iccid"),
+            # Firmware reports the literal "Unknown" when the SIM has no
+            # number provisioned; normalize that to missing (like empty).
+            "msisdn": next(
+                (
+                    v
+                    for v in [_str(ident, "msisdn")]
+                    if v and v.lower() not in ("unknown", "none", "-")
+                ),
+                "",
+            ),
             "dataswitch_enabled": _as_int(_pick(dsw, ("dataswitch",))),
             "dial_connect_mode": _str(conn, "connectmode"),
             "dial_auto_switch": _str(conn, "auto_dial_switch"),

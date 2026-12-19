@@ -275,7 +275,7 @@ def test_device_state_parsing() -> None:
     assert state["smsc"] == "+62000"
     assert state["serial_number"] == "SN123456"
     assert state["imei"] == "123456789012345"
-    assert "msisdn" not in state
+    assert state["msisdn"] == "+62000"
     assert state["dataswitch_enabled"] == 1
     assert state["wifi_clients"] == 2
     assert state["update_progress"] == 40
