@@ -88,14 +88,6 @@ function netLabel(v) {
   // device/signal mode=7 + current_plmn Rat=7 while on LTE).
   return s === "7" ? "LTE" : s;
 }
-function fmtAgo(ts) {
-  if (!ts) return "—";
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
-  if (diff < 60) return "just now";
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
 function fmtDuration(sec) {
   if (sec == null) return "—";
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
@@ -226,7 +218,7 @@ async function loadDashboard() {
           <div class="gauge-wrap"><div class="gauge">${gauge}</div><div class="carrier-under">${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</div><div class="net-under">${esc(netLabel(inst.device_state?.rat || last.network_type))}${last.band ? " · " + esc(last.band) : ""}</div></div>
           <div class="kv">
             ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
-            <div><span>Poll</span><b>${fmtAgo(inst.last_poll_at)}</b></div>
+            <div><span>Poll</span><b>${fmtClock(inst.last_poll_at)}</b></div>
           </div>
         </div>
         <canvas class="spark" data-spark="${esc(inst.id)}" width="720" height="110"></canvas>
