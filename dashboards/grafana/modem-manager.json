@@ -1298,7 +1298,34 @@
       },
       "options": {
         "showHeader": true
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "time": true,
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "carrier": true,
+              "plmn": true,
+              "rat": true,
+              "state": true,
+              "exported_instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "instance": 0,
+              "key": 1,
+              "value": 2
+            },
+            "renameByName": {
+              "instance": "modem"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 15,
