@@ -101,6 +101,8 @@ class TrafficStat:
     session_down_bytes: int | None = None
     rate_up_bps: int | None = None  # current throughput, bytes/s (live)
     rate_down_bps: int | None = None
+    session_connect_seconds: int | None = None  # current connection uptime (live)
+    total_connect_seconds: int | None = None  # cumulative connect time (live)
     raw_capture: RawCapture | None = None
 
 

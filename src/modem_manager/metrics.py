@@ -147,6 +147,17 @@ def render_metrics(
                         traffic[column], "gauge",
                         "Current throughput in bytes/s at last poll (live counters).",
                     )
+            for kind, column in (
+                ("session", "session_connect_seconds"),
+                ("total", "total_connect_seconds"),
+            ):
+                if traffic.get(column) is not None:
+                    r.add(
+                        "modem_traffic_connect_seconds",
+                        {"instance": instance_id, "kind": kind},
+                        traffic[column], "gauge",
+                        "Connection uptime seconds (live counters).",
+                    )
 
         device_state = store.get_device_state(instance_id) or {}
         for metric, key, help_text in (

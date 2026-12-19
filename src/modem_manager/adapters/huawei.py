@@ -506,6 +506,8 @@ class HuaweiAdapter(ModemAdapter):
         session_down = _as_int(_pick(live, ("currentdownload",)))
         rate_up = _as_int(_pick(live, ("currentuploadrate",)))
         rate_down = _as_int(_pick(live, ("currentdownloadrate",)))
+        session_connect = _as_int(_pick(live, ("currentconnecttime",)))
+        total_connect = _as_int(_pick(live, ("totalconnecttime",)))
         up = _as_int(_pick(merged, ("currentmonthupload", "totalup", "upbytes", "upload", "up")))
         down = _as_int(
             _pick(merged, ("currentmonthdownload", "totaldown", "downbytes", "download", "down"))
@@ -525,6 +527,8 @@ class HuaweiAdapter(ModemAdapter):
             session_down_bytes=session_down,
             rate_up_bps=rate_up,
             rate_down_bps=rate_down,
+            session_connect_seconds=session_connect,
+            total_connect_seconds=total_connect,
             raw_capture=capture,
         )
 

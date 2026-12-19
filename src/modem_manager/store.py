@@ -191,6 +191,8 @@ MIGRATIONS: list[str] = [
         session_down_bytes INTEGER,
         rate_up_bps INTEGER,
         rate_down_bps INTEGER,
+        session_connect_seconds INTEGER,
+        total_connect_seconds INTEGER,
         captured_at INTEGER NOT NULL,
         raw_capture_id INTEGER REFERENCES raw_captures(id),
         PRIMARY KEY(instance_id, period_start)
@@ -328,6 +330,7 @@ class Store:
             for col in (
                 "session_up_bytes", "session_down_bytes",
                 "rate_up_bps", "rate_down_bps",
+                "session_connect_seconds", "total_connect_seconds",
             ):
                 if col not in tcols:
                     self._conn.execute(
@@ -772,8 +775,10 @@ class Store:
                 INSERT INTO traffic_stats
                     (instance_id, period_start, up_bytes, down_bytes,
                      total_bytes, session_up_bytes, session_down_bytes,
-                     rate_up_bps, rate_down_bps, captured_at, raw_capture_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     rate_up_bps, rate_down_bps,
+                     session_connect_seconds, total_connect_seconds,
+                     captured_at, raw_capture_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instance_id, period_start) DO UPDATE SET
                     up_bytes=excluded.up_bytes,
                     down_bytes=excluded.down_bytes,
@@ -782,6 +787,8 @@ class Store:
                     session_down_bytes=excluded.session_down_bytes,
                     rate_up_bps=excluded.rate_up_bps,
                     rate_down_bps=excluded.rate_down_bps,
+                    session_connect_seconds=excluded.session_connect_seconds,
+                    total_connect_seconds=excluded.total_connect_seconds,
                     captured_at=excluded.captured_at,
                     raw_capture_id=excluded.raw_capture_id
                 """,
@@ -789,7 +796,9 @@ class Store:
                     instance_id, traffic.period_start, traffic.up_bytes,
                     traffic.down_bytes, traffic.total_bytes,
                     traffic.session_up_bytes, traffic.session_down_bytes,
-                    traffic.rate_up_bps, traffic.rate_down_bps, ts, cap_id,
+                    traffic.rate_up_bps, traffic.rate_down_bps,
+                    traffic.session_connect_seconds,
+                    traffic.total_connect_seconds, ts, cap_id,
                 ),
             )
             self._conn.commit()

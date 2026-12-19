@@ -90,6 +90,8 @@ def test_live_traffic_metrics(tmp_path) -> None:
     assert traffic["rate_down_bps"] == 222
     text = render_metrics(store, {"modem-1": poller})
     assert 'modem_traffic_rate_bytes_per_second{instance="modem-1",direction="down"} 222' in text
+    assert 'modem_traffic_connect_seconds{instance="modem-1",kind="session"} 3600' in text
+    assert 'modem_traffic_connect_seconds{instance="modem-1",kind="total"} 7200' in text
     assert 'modem_traffic_session_bytes{instance="modem-1",direction="up"} 100' in text
 
 
