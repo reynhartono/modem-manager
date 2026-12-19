@@ -16,13 +16,13 @@ Vendor-agnostic LTE modem tooling built around four jobs:
    counts, poll health) plus a dashboard + alert-rule design that drops into
    an existing Prometheus/Grafana stack.
 
-> **Status: Phases 1–4 implemented; Phase 5 in progress.** Huawei HiLink
-> (B310 class) is live-verified end to end: verbatim-raw archiving, REST
-> API (send / interactive USSD / scripted STK), replacement web UI,
-> Prometheus `/metrics` + dashboard + alert rules, nightly snapshots,
-> Dockerfile. ZTE is a registered skeleton pending a hardware spike.
-> See `docs/09-roadmap.md` for per-phase findings and remaining operator
-> steps (deploy wiring, 7-day soak, approved-target live send/USSD tests).
+> **Status: Phases 1–5 implemented; deployed and in daily use on the
+> operator's LAN.** Huawei HiLink (B310 class) is live-verified end to end:
+> verbatim-raw archiving, REST API (send / interactive USSD / stateful STK),
+> replacement web UI, Prometheus exporter + dashboard + alert rules, nightly
+> snapshots, Dockerfile. ZTE is a registered skeleton pending a hardware
+> spike. See `docs/09-roadmap.md` for per-phase findings. Remaining operator
+> item: 7-day soak observation.
 
 ## Why vendor-agnostic
 
@@ -54,7 +54,7 @@ planned behind the same interface.
 | `docs/05-api.md` | REST contract |
 | `docs/06-metrics-grafana.md` | Metrics, dashboard, alert rules |
 | `docs/07-backup-and-ops.md` | Backup/restore, logging, operations |
-| `docs/08-repo-structure.md` | Planned future layout (no code yet) |
+| `docs/08-repo-structure.md` | Current repo layout |
 | `docs/09-roadmap.md` | Phases |
 | `docs/10-decisions-and-questions.md` | Locked defaults + open questions |
 

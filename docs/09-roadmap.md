@@ -4,6 +4,10 @@ Phases are explicit-start: nothing begins without an operator go-ahead.
 Each phase ends with committed docs+code on `main` and a report of what was
 verified live (never claim hardware-verified behavior from fake tests).
 
+**Current state:** Phases 0–5 implemented; maintenance phase (small
+documented changes). Deploy wiring is complete on the operator's LAN; a
+7-day soak observation remains outstanding.
+
 ## Phase 0 — Docs (this scaffold)
 
 - [x] Repo, `AGENTS.md` invariants, numbered docs `00`–`10`
@@ -113,6 +117,10 @@ verified live (never claim hardware-verified behavior from fake tests).
 - Remaining operator steps, not code: add the Prometheus scrape job +
   rules, import/provision the dashboard, and run the controlled
   `ModemDown` drill on the live stack.
+- Later update: operator wiring completed on the live stack (Prometheus
+  scrape job + rules loaded, dashboard provisioned). The controlled
+  `ModemDown` drill was not separately run; freshness-based `modem_up=0`
+  was observed live during a real poller outage.
 
 ## Phase 5 — More brands / optional extras
 
