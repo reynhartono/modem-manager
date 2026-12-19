@@ -220,7 +220,9 @@ def render_metrics(
                     "instance": instance_id,
                     "carrier": str(device_state.get("carrier_full") or device_state.get("carrier_short") or ""),
                     "plmn": str(device_state.get("plmn_numeric") or ""),
-                    "rat": str(device_state.get("rat") or ""),
+                    "rat": {"7": "LTE"}.get(
+                        str(device_state.get("rat") or ""), str(device_state.get("rat") or "")
+                    ),
                     "state": str(device_state.get("reg_state") or ""),
                 },
                 1, "gauge", "Serving network reported by modem (info metric).",
