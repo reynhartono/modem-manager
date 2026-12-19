@@ -1102,7 +1102,7 @@
       "id": 14,
       "title": "Network info",
       "type": "table",
-      "description": "Serving network reported by the modem, long format: label_replace queries reshape the existing modem_network_info series into modem/key/value rows.",
+      "description": "Serving network reported by the modem, long format: one label_replace or-union query reshapes the existing modem_network_info series into modem/key/value rows (single frame for multi-instance).",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1112,43 +1112,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"carrier\", \"\", \"\"), \"value\", \"$1\", \"carrier\", \"(.*)\")",
+          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"carrier\", \"\", \"\"), \"value\", \"$1\", \"carrier\", \"(.*)\") or label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"plmn\", \"\", \"\"), \"value\", \"$1\", \"plmn\", \"(.*)\") or label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"rat\", \"\", \"\"), \"value\", \"$1\", \"rat\", \"(.*)\") or label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"state\", \"\", \"\"), \"value\", \"$1\", \"state\", \"(.*)\")",
           "instant": true,
+          "format": "table",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
-          },
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"plmn\", \"\", \"\"), \"value\", \"$1\", \"plmn\", \"(.*)\")",
-          "instant": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "default"
-          },
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"rat\", \"\", \"\"), \"value\", \"$1\", \"rat\", \"(.*)\")",
-          "instant": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "default"
-          },
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "expr": "label_replace(label_replace(modem_network_info{instance=~\"$instance\"}, \"key\", \"state\", \"\", \"\"), \"value\", \"$1\", \"state\", \"(.*)\")",
-          "instant": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "default"
-          },
-          "format": "table"
+          }
         }
       ],
       "fieldConfig": {
