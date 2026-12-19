@@ -12,7 +12,7 @@ Vendor-agnostic LTE modem tooling built around four jobs:
    (dashboard, archived messages, send, USSD console, STK browser) that
    replaces the modem's stock interface for communications tasks. It is a
    client of the API above, never a second path to the modem.
-4. **Grafana-stack citizen** — Prometheus `/metrics` (signal, traffic, SMS
+4. **Grafana-stack citizen** — Prometheus exporter at `/metrics` (signal, traffic, SMS
    counts, poll health) plus a dashboard + alert-rule design that drops into
    an existing Prometheus/Grafana stack.
 
