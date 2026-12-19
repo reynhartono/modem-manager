@@ -1154,6 +1154,20 @@
             "matchers": [
               {
                 "id": "byName",
+                "options": "time"
+              }
+            ],
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matchers": [
+              {
+                "id": "byName",
                 "options": "Time"
               }
             ],
