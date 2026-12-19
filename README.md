@@ -58,7 +58,7 @@ planned behind the same interface.
 | `docs/09-roadmap.md` | Phases |
 | `docs/10-decisions-and-questions.md` | Locked defaults + open questions |
 
-## Stack lean (planned, Phase 1+)
+## Stack
 
 - Python 3.11+, FastAPI for API + metrics + web UI (single-page, vanilla
   JS against the REST API; no frontend build step), `prometheus-client`
@@ -67,6 +67,8 @@ planned behind the same interface.
 - Single container, deployed LAN-only by the operator (real hostnames/ports
   live outside this repo — see `AGENTS.md`)
 
-Phase 0 is clean-room documentation: no third-party code is copied here.
+No third-party code is copied here except the vendored Lucide icon set
+(`ui/lucide.min.js`, ISC — see its header).
 
-Private personal repo. No license grant yet (see decisions D1).
+MIT-licensed (see `LICENSE`). Deployment remains LAN-only, single-operator
+by design.

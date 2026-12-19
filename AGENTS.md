@@ -7,11 +7,11 @@ in the same change.
 
 ## Phase lock
 
-- **Current phase: Phase 0 (docs only).** No `src/`, no migrations as code,
-  no dependencies, no Dockerfiles until an explicit "start Phase N".
-- Roadmap: `docs/09-roadmap.md`. Phase 1 is a read-only Huawei adapter spike
-  against a fake modem + live read-only probe (operator-supplied credential,
-  never committed).
+- **Current phase: maintenance.** Phases 0–5 are implemented (findings
+  appended per phase in the roadmap); work proceeds as small documented
+  changes against the invariants below. Historical phase gates no longer
+  apply.
+- Roadmap: `docs/09-roadmap.md`.
 
 ## Hard invariants
 
@@ -67,7 +67,7 @@ in the same change.
 | Thing | Name |
 |---|---|
 | Repo | `modem-manager` (capability name, no owner prefix) |
-| Python package (future) | `modem_manager` |
+| Python package | `modem_manager` |
 | Adapter slugs | `huawei`, `zte`, `netgear`, `glinet`, `tplink` |
 | Configured device | "modem instance" (`modem-1`, `modem-2`, …) — never brand-named in core APIs |
 | Metrics prefix | `modem_` (vendor-neutral; brand/model are labels) |
