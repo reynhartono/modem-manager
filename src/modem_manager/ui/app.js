@@ -223,11 +223,9 @@ async function loadDashboard() {
       <div class="card span2">
         <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span>${inst.device_state?.sms_storage_full === 1 ? '<span class="pill bad">SMS storage full</span>' : ""}${inst.device_state?.simlock_enable === 1 && inst.device_state?.simlock_remain_times === 0 ? '<span class="pill bad">SIM locked</span>' : ""}</div>
         <div class="signal-row">
-          <div class="gauge-wrap"><div class="gauge">${gauge}</div><div class="carrier-under">${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</div></div>
+          <div class="gauge-wrap"><div class="gauge">${gauge}</div><div class="carrier-under">${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</div><div class="net-under">${esc(netLabel(inst.device_state?.rat || last.network_type))}${last.band ? " · " + esc(last.band) : ""}</div></div>
           <div class="kv">
-            <div><span>Network</span><b>${esc(netLabel(inst.device_state?.rat || last.network_type))}${last.band ? " · " + esc(last.band) : ""}</b></div>
             ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
-            <div><span>SINR</span><b>${last.sinr_db ?? "—"} dB</b></div>
             <div><span>Poll</span><b>${fmtAgo(inst.last_poll_at)}</b></div>
           </div>
         </div>
