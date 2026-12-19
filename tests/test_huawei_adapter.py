@@ -284,6 +284,14 @@ def test_device_state_parsing() -> None:
     assert state["month_data_limit"] == "102400"
 
 
+def test_msisdn_unknown_when_modem_reports_none() -> None:
+    for reported in ("Unknown", "", None):
+        client = StubClient()
+        client.device.information = lambda reported=reported: {"Msisdn": reported}
+        adapter, _c, _conn = make_adapter(client)
+        assert adapter.get_device_state()["msisdn"] == "unknown"
+
+
 def test_traffic_mapping_prefers_month_counters() -> None:
     adapter, _client, _conn = make_adapter()
     traffic = adapter.get_traffic()
