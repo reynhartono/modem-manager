@@ -43,6 +43,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.45 sy
 
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .backup-line { grid-column: 1 / -1; margin: 0; }
+.gauge-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.carrier-under { font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; max-width: 170px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
 .card.span2 { grid-column: span 2; }
 .card h2 { margin: 0; font-size: 15px; }
