@@ -24,6 +24,25 @@ Vendor-agnostic LTE modem tooling built around four jobs:
 > spike. See `docs/09-roadmap.md` for per-phase findings. Remaining operator
 > item: 7-day soak observation.
 
+## Screenshots
+
+Real UI against synthetic data (fictional modem, numbers, and identifiers).
+Click a thumbnail for full size.
+
+<table>
+<tr>
+<td align="center"><b>Dashboard</b><br><a href="docs/screenshots/dashboard.png"><img src="docs/screenshots/dashboard-thumb.png" width="440" alt="Dashboard"></a></td>
+<td align="center"><b>Messages</b><br><a href="docs/screenshots/messages.png"><img src="docs/screenshots/messages-thumb.png" width="440" alt="Messages"></a></td>
+</tr>
+<tr>
+<td align="center"><b>USSD console</b><br><a href="docs/screenshots/ussd.png"><img src="docs/screenshots/ussd-thumb.png" width="440" alt="USSD console"></a></td>
+<td align="center"><b>SIM Toolkit</b><br><a href="docs/screenshots/stk.png"><img src="docs/screenshots/stk-thumb.png" width="440" alt="SIM Toolkit"></a></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><b>Status</b><br><a href="docs/screenshots/status.png"><img src="docs/screenshots/status-thumb.png" width="440" alt="Status"></a></td>
+</tr>
+</table>
+
 ## Why vendor-agnostic
 
 One archive/API/exporter core, many modem brands behind a single adapter
