@@ -748,7 +748,8 @@ async function loadStatus() {
         ${dsRow("WAN IPv6", inst.device_state?.wan_ipv6)}
         ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Mobile data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
         ${inst.device_state?.sms_storage_full === 1 ? `<div><span>SMS storage</span><b>Full</b></div>` : ""}
-        <div class="pair-row"><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
+        <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
+        <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
       </div></div>`;
   }).join("") || `<p class="muted">No modems configured.</p>`;
 }
