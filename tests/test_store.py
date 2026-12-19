@@ -260,6 +260,18 @@ def test_signal_sample_prune_keeps_captures(tmp_path) -> None:
     store.close()
 
 
+def test_signal_history_limit_keeps_newest(tmp_path) -> None:
+    store = Store(tmp_path / "t.db")
+    for i in range(5):
+        store.add_signal_sample(
+            "modem-1", SignalInfo(rsrp_dbm=-80 - i, signal_bars=i), ts=1000 + i * 100
+        )
+    history = store.signal_history("modem-1", since=0, limit=2)
+    assert [s["ts"] for s in history] == [1300, 1400]
+    assert history[-1]["signal_bars"] == 4
+    store.close()
+
+
 def test_traffic_upsert_latest(tmp_path) -> None:
     store = Store(tmp_path / "t.db")
     store.upsert_traffic(

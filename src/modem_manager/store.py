@@ -760,9 +760,15 @@ class Store:
         self, instance_id: str, since: int, limit: int = 500
     ) -> list[dict[str, Any]]:
         with self._lock:
+            # Newest `limit` rows in the window, returned oldest→newest: the
+            # UI's "latest sample" is the last element, and a plain
+            # ASC+LIMIT would silently freeze it at the window's oldest rows
+            # once the window holds more than `limit` samples.
             rows = self._conn.execute(
-                "SELECT * FROM signal_samples WHERE instance_id=? AND ts>=? "
-                "ORDER BY ts ASC LIMIT ?",
+                "SELECT * FROM (SELECT * FROM signal_samples "
+                "WHERE instance_id=? AND ts>=? "
+                "ORDER BY ts DESC, id DESC LIMIT ?) "
+                "ORDER BY ts ASC, id ASC",
                 (instance_id, since, limit),
             ).fetchall()
         return [dict(r) for r in rows]
