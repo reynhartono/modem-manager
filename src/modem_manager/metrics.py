@@ -214,19 +214,38 @@ def render_metrics(
             )
 
         if device_state.get("plmn_numeric") or device_state.get("carrier_short"):
+            carrier = str(
+                device_state.get("carrier_full") or device_state.get("carrier_short") or ""
+            )
+            plmn = str(device_state.get("plmn_numeric") or "")
+            rat_label = {"7": "LTE"}.get(
+                str(device_state.get("rat") or ""), str(device_state.get("rat") or "")
+            )
+            reg_state = str(device_state.get("reg_state") or "")
             r.add(
                 "modem_network_info",
                 {
                     "instance": instance_id,
-                    "carrier": str(device_state.get("carrier_full") or device_state.get("carrier_short") or ""),
-                    "plmn": str(device_state.get("plmn_numeric") or ""),
-                    "rat": {"7": "LTE"}.get(
-                        str(device_state.get("rat") or ""), str(device_state.get("rat") or "")
-                    ),
-                    "state": str(device_state.get("reg_state") or ""),
+                    "carrier": carrier,
+                    "plmn": plmn,
+                    "rat": rat_label,
+                    "state": reg_state,
                 },
                 1, "gauge", "Serving network reported by modem (info metric).",
             )
+            for key, val in (
+                ("carrier", carrier),
+                ("plmn", plmn),
+                ("rat", rat_label),
+                ("state", reg_state),
+            ):
+                if val:
+                    r.add(
+                        "modem_network_info_value",
+                        {"instance": instance_id, "key": key, "value": val},
+                        1, "gauge",
+                        "Serving network reported by modem (long-format info).",
+                    )
 
         if state.get("last_poll_at"):
             r.add(
