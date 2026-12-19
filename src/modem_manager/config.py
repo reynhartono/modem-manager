@@ -64,12 +64,26 @@ def load_env_file(
 def resolve_instances(
     data: dict[str, Any], env: dict[str, str]
 ) -> list[InstanceConfig]:
+    raw = data.get("modems") or {}
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "modems: expected a map keyed by instance id, e.g. "
+            "`modems: {modem-1: {...}}` (list form removed; move each "
+            "entry's `id:` value to be its key)"
+        )
     instances: list[InstanceConfig] = []
-    for entry in data.get("modems") or []:
-        instance_id = str(entry["id"])
+    for instance_id_raw, entry_raw in raw.items():
+        instance_id = str(instance_id_raw)
+        entry = entry_raw or {}
+        if not isinstance(entry, dict):
+            raise ValueError(f"instance {instance_id}: expected a map")
 
         def need(env_key: str) -> str:
-            name = entry[env_key]
+            name = entry.get(env_key)
+            if not name:
+                raise ValueError(
+                    f"instance {instance_id}: missing config key {env_key}"
+                )
             if name not in env:
                 raise ValueError(
                     f"instance {instance_id}: missing env var {name}"

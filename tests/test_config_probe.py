@@ -28,16 +28,15 @@ def test_load_env_file_parsing(tmp_path) -> None:
 
 def test_resolve_instances_and_repr_redaction() -> None:
     data = {
-        "modems": [
-            {
-                "id": "modem-1",
+        "modems": {
+            "modem-1": {
                 "brand": "huawei",
                 "url_env": "MODEM_1_URL",
                 "username_env": "MODEM_1_USERNAME",
                 "password_env": "MODEM_1_PASSWORD",
                 "enabled": True,
             }
-        ]
+        }
     }
     env = {
         "MODEM_1_URL": "http://modem.example",
@@ -52,14 +51,13 @@ def test_resolve_instances_and_repr_redaction() -> None:
 
 def test_missing_env_var_names_key_not_value() -> None:
     data = {
-        "modems": [
-            {
-                "id": "modem-1",
+        "modems": {
+            "modem-1": {
                 "brand": "huawei",
                 "url_env": "MODEM_1_URL",
                 "password_env": "MODEM_1_PASSWORD",
             }
-        ]
+        }
     }
     env = {"MODEM_1_URL": "http://modem.example"}
     try:
@@ -73,6 +71,17 @@ def test_missing_env_var_names_key_not_value() -> None:
     assert "modem.example" not in message
 
 
+def test_list_form_rejected_with_migration_hint() -> None:
+    data = {"modems": [{"id": "modem-1", "brand": "huawei", "url_env": "MODEM_1_URL"}]}
+    try:
+        resolve_instances(data, {"MODEM_1_URL": "http://modem.example"})
+    except ValueError as exc:
+        message = str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected ValueError")
+    assert "map keyed by instance id" in message
+
+
 def test_load_config_roundtrip(tmp_path) -> None:
     (tmp_path / ".env").write_text(
         "MODEM_1_URL=http://modem.example\nMODEM_1_PASSWORD=fake\n",
@@ -80,7 +89,7 @@ def test_load_config_roundtrip(tmp_path) -> None:
     )
     (tmp_path / "config.yaml").write_text(
         "modems:\n"
-        "  - id: modem-1\n"
+        "  modem-1:\n"
         "    brand: huawei\n"
         "    url_env: MODEM_1_URL\n"
         "    password_env: MODEM_1_PASSWORD\n",
@@ -109,7 +118,7 @@ def test_probe_unreachable_sanitized(tmp_path, capsys) -> None:
     )
     (tmp_path / "config.yaml").write_text(
         "modems:\n"
-        "  - id: modem-1\n"
+        "  modem-1:\n"
         "    brand: huawei\n"
         "    url_env: MODEM_1_URL\n"
         "    username_env: MODEM_1_USERNAME\n"
