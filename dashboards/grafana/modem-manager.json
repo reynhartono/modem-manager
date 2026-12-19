@@ -139,7 +139,7 @@
         {
           "refId": "E",
           "expr": "increase(modem_sms_received_total{instance=~\"$instance\"}[1h])",
-          "legendFormat": "received {{instance}}",
+          "legendFormat": "sms received {{instance}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
@@ -211,7 +211,7 @@
         },
         "tooltip": {
           "hideZeros": false,
-          "mode": "single",
+          "mode": "multi",
           "sort": "none"
         }
       },
@@ -593,7 +593,7 @@
         },
         "tooltip": {
           "hideZeros": false,
-          "mode": "single",
+          "mode": "multi",
           "sort": "none"
         }
       },
@@ -708,7 +708,7 @@
         },
         "tooltip": {
           "hideZeros": false,
-          "mode": "single",
+          "mode": "multi",
           "sort": "none"
         }
       },
@@ -814,7 +814,7 @@
         },
         "tooltip": {
           "hideZeros": false,
-          "mode": "single",
+          "mode": "multi",
           "sort": "none"
         }
       },
@@ -911,7 +911,7 @@
         },
         "tooltip": {
           "hideZeros": false,
-          "mode": "single",
+          "mode": "multi",
           "sort": "none"
         }
       },
@@ -1035,7 +1035,9 @@
           "placement": "bottom"
         },
         "tooltip": {
-          "mode": "multi"
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
         }
       }
     },
@@ -1090,7 +1092,9 @@
           "placement": "bottom"
         },
         "tooltip": {
-          "mode": "multi"
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
         }
       }
     },
@@ -1122,7 +1126,20 @@
       },
       "options": {
         "showHeader": true
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {},
+            "renameByName": {}
+          }
+        }
+      ]
     },
     {
       "id": 15,
@@ -1581,8 +1598,8 @@
     {
       "id": 23,
       "title": "Serving cell",
-      "type": "table",
-      "description": "Current serving cell identity (changes on reselection).",
+      "type": "stat",
+      "description": "Current serving cell id (decimal; changes on reselection). Identity labels: modem_cell_info.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1592,7 +1609,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "modem_cell_info{instance=~\"$instance\"}",
+          "expr": "modem_serving_cell_id{instance=~\"$instance\"}",
           "instant": true,
           "datasource": {
             "type": "prometheus",
@@ -1601,11 +1618,30 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
         "overrides": []
       },
       "options": {
-        "showHeader": true
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true
       }
     }
   ],
