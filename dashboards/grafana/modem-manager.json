@@ -1599,7 +1599,7 @@
       "id": 23,
       "title": "Serving cell",
       "type": "state-timeline",
-      "description": "Serving cell id over time (from modem_serving_cell_id); each known cell id gets its own threshold color. New cells fall into the nearest lower step until added here. Identity labels: modem_cell_info.",
+      "description": "One row per serving cell (modem_cell_info series per cell_id label); the band covers when that cell was serving. Palette colors assign per series, new cells appear automatically.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -1609,8 +1609,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "modem_serving_cell_id{instance=~\"$instance\"}",
-          "legendFormat": "cell {{instance}}",
+          "expr": "modem_cell_info{instance=~\"$instance\"}",
+          "legendFormat": "cell {{cell_id}} \u00b7 PCI {{pci}}",
           "datasource": {
             "type": "prometheus",
             "uid": "default"
@@ -1620,27 +1620,15 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "#3274D9",
+                "color": "green",
                 "value": null
-              },
-              {
-                "color": "#FF9830",
-                "value": 13580360
-              },
-              {
-                "color": "#37872A",
-                "value": 13751574
-              },
-              {
-                "color": "#B877D9",
-                "value": 13751575
               }
             ]
           }
@@ -1657,7 +1645,7 @@
         },
         "mergeValues": false,
         "rowHeight": 0.9,
-        "showValue": "auto"
+        "showValue": "never"
       }
     }
   ],
