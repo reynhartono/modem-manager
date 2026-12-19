@@ -55,6 +55,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.45 sy
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; }
 .kv div span { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .kv div b { font-size: 15px; overflow-wrap: anywhere; }
+.kv .pair-row { display: flex; gap: 8px 22px; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; }
 canvas.spark { width: 100%; height: 110px; margin-top: 10px; }
 .tbar { margin: 10px 0; }
 .tbar .lbl { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }

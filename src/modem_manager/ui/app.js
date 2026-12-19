@@ -693,7 +693,9 @@ function dsRow(label, v) {
 async function loadStatus() {
   const health = await api("/health");
   const byId = new Map((health.modems || []).map((m) => [m.id, m]));
-  $("status-bodies").innerHTML = instances.map((inst) => {
+  let backupTs = null;
+  try { backupTs = parseMetrics(await apiText("/metrics"))("modem_backup_last_success_timestamp_seconds", {}); } catch (_) { /* optional */ }
+  $("status-bodies").innerHTML = (backupTs ? `<p class="muted">Last backup ${fmtTime(backupTs)}</p>` : "") + instances.map((inst) => {
     const h = byId.get(inst.id) || {};
     return `<div class="card">
       <div class="cardhead"><h2>${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span></div>
@@ -706,13 +708,8 @@ async function loadStatus() {
         ${dsRow("WAN IP", inst.device_state?.wan_ip)}
         ${dsRow("WAN IPv6", inst.device_state?.wan_ipv6)}
         ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Mobile data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
-        ${inst.device_state?.wifi_clients != null ? `<div><span>WiFi</span><b>${esc([inst.device_state.wifi_ssid, `${inst.device_state.wifi_clients} client(s)`, inst.device_state.wifi_channel ? `ch ${inst.device_state.wifi_channel}` : ""].filter(Boolean).join(" · "))}</b></div>` : ""}
-        ${inst.device_state?.update_progress ? `<div><span>Update</span><b>Downloading ${esc(String(inst.device_state.update_progress))}%</b></div>` : inst.device_state?.update_status ? `<div><span>Update</span><b>${esc(inst.device_state.update_status)}</b></div>` : ""}
-        ${inst.device_state?.send_total != null ? `<div><span>Last send</span><b>${esc(String(inst.device_state.send_succeeded ?? "?"))}/${esc(String(inst.device_state.send_total))} ok${inst.device_state.send_failed ? `, ${esc(String(inst.device_state.send_failed))} failed` : ""}</b></div>` : ""}
-        ${inst.device_state?.month_data_limit ? `<div><span>Monthly cap</span><b>${esc(inst.device_state.month_data_limit)} (from day ${esc(inst.device_state.month_start_day || "?")})</b></div>` : ""}
         ${inst.device_state?.sms_storage_full === 1 ? `<div><span>SMS storage</span><b>Full</b></div>` : ""}
-        <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
-        <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
+        <div class="pair-row"><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
       </div></div>`;
   }).join("") || `<p class="muted">No modems configured.</p>`;
 }
