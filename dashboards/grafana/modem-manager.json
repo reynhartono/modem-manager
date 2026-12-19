@@ -1104,10 +1104,10 @@
       "type": "table",
       "description": "",
       "gridPos": {
-        "x": 0,
-        "y": 36,
-        "w": 24,
-        "h": 6
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
       },
       "targets": [
         {
@@ -1601,10 +1601,10 @@
       "type": "state-timeline",
       "description": "One row per serving cell (modem_cell_info series per cell_id label); the band covers when that cell was serving. Palette colors assign per series, new cells appear automatically.",
       "gridPos": {
-        "x": 12,
-        "y": 28,
-        "w": 12,
-        "h": 8
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 6
       },
       "targets": [
         {
