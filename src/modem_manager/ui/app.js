@@ -214,11 +214,14 @@ async function loadDashboard() {
       `<div class="tbar ${cls}"><div class="lbl"><span>${lbl}</span><b>${fmtBytes(val)}</b></div><div class="track"><div class="fill" style="width:${val == null ? 0 : Math.round((val / maxBar) * 100)}%"></div></div></div>`;
     cards.push(`
       <div class="card span2">
-        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span>${inst.device_state?.dataswitch_enabled === 0 ? '<span class="pill bad">Mobile data off</span>' : ""}${inst.device_state?.sms_storage_full === 1 ? '<span class="pill bad">SMS storage full</span>' : ""}${inst.device_state?.simlock_enable === 1 && inst.device_state?.simlock_remain_times === 0 ? '<span class="pill bad">SIM locked</span>' : ""}</div>
+        <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span>${inst.device_state?.sms_storage_full === 1 ? '<span class="pill bad">SMS storage full</span>' : ""}${inst.device_state?.simlock_enable === 1 && inst.device_state?.simlock_remain_times === 0 ? '<span class="pill bad">SIM locked</span>' : ""}</div>
         <div class="signal-row">
           <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
           <div class="gauge">${gauge}</div>
           <div class="kv">
+            <div><span>Carrier</span><b>${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</b></div>
+            <div><span>Network</span><b>${esc(inst.device_state?.rat || last.network_type || "—")}${last.band ? " · " + esc(last.band) : ""}</b></div>
+            ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
             <div><span>SINR</span><b>${last.sinr_db ?? "—"} dB</b></div>
             <div><span>Poll</span><b>${fmtAgo(inst.last_poll_at)}</b></div>
           </div>
