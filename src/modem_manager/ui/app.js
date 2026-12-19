@@ -219,14 +219,7 @@ async function loadDashboard() {
           <div class="bignum"><span>${last.rsrp_dbm ?? "—"}</span><small>dBm RSRP</small></div>
           <div class="gauge">${gauge}</div>
           <div class="kv">
-            <div><span>RSRQ</span><b>${last.rsrq_dbm ?? last.rsrq_db ?? "—"} dB</b></div>
             <div><span>SINR</span><b>${last.sinr_db ?? "—"} dB</b></div>
-            <div><span>Network</span><b>${esc(last.network_type || "—")}${last.band ? " · " + esc(last.band) : ""}</b></div>
-            <div><span>Sampled</span><b>${fmtClock(last.sampled_at)}</b></div>
-            <div><span>Model</span><b>${esc(inst.model || "—")}</b></div>
-            <div><span>Carrier</span><b>${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</b></div>
-            <div><span>Rate</span><b>${rateUp != null || rateDown != null ? `${fmtBytes(rateUp || 0)}/s up · ${fmtBytes(rateDown || 0)}/s down` : "—"}</b></div>
-            <div><span>Session</span><b>${fmtDuration(connectSec)}</b></div>
             <div><span>Poll</span><b>${fmtAgo(inst.last_poll_at)}</b></div>
           </div>
         </div>
@@ -236,6 +229,10 @@ async function loadDashboard() {
       <div class="card">
         <div class="cardhead"><h2>This month · ${esc(inst.id)}</h2></div>
         ${tbar("Download", down, "")}${tbar("Upload", up, "up")}
+        <div class="kv">
+          <div><span>Rate</span><b>${rateUp != null || rateDown != null ? `${fmtBytes(rateUp || 0)}/s up · ${fmtBytes(rateDown || 0)}/s down` : "—"}</b></div>
+          <div><span>Session</span><b>${fmtDuration(connectSec)}</b></div>
+        </div>
         <p class="muted tiny">Modem month counters (mock-free: live /metrics).</p>
       </div>
       <div class="card">
