@@ -274,7 +274,7 @@ def test_device_state_parsing() -> None:
     assert state["antenna1_status"] == "1"
     assert state["smsc"] == "+62000"
     assert state["serial_number"] == "SN123456"
-    assert state["imei_masked"].endswith("2345") and "*" in state["imei_masked"]
+    assert state["imei"] == "123456789012345"
     assert "msisdn" not in state
     assert state["dataswitch_enabled"] == 1
     assert state["wifi_clients"] == 2

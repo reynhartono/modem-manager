@@ -388,12 +388,6 @@ class HuaweiAdapter(ModemAdapter):
             v = _pick(d, (key,))
             return None if v is None else str(v)
 
-        def _masked(v: Any) -> str | None:
-            if v is None:
-                return None
-            s = str(v).strip()
-            return ("*" * (len(s) - 4) + s[-4:]) if len(s) > 4 else "***"
-
         def _count_of(v: Any) -> int | None:
             if v is None:
                 return None
@@ -464,9 +458,9 @@ class HuaweiAdapter(ModemAdapter):
             "hardware_version": _str(ident, "hardwareversion"),
             "wan_ip": _str(ident, "wanipaddress"),
             "wan_ipv6": _str(ident, "wanipv6address"),
-            "imei_masked": _masked(_pick(ident, ("imei",))),
-            "imsi_masked": _masked(_pick(ident, ("imsi",))),
-            "iccid_masked": _masked(_pick(ident, ("iccid",))),
+            "imei": _str(ident, "imei"),
+            "imsi": _str(ident, "imsi"),
+            "iccid": _str(ident, "iccid"),
             "dataswitch_enabled": _as_int(_pick(dsw, ("dataswitch",))),
             "dial_connect_mode": _str(conn, "connectmode"),
             "dial_auto_switch": _str(conn, "auto_dial_switch"),

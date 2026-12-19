@@ -736,9 +736,9 @@ async function loadStatus() {
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
         ${inst.device_state?.carrier_full || inst.device_state?.carrier_short ? `<div><span>Carrier</span><b>${esc(inst.device_state.carrier_full || inst.device_state.carrier_short)}</b></div>` : ""}
         ${dsRow("Serial", inst.device_state?.serial_number)}
-        ${dsRow("IMEI", inst.device_state?.imei_masked)}
-        ${dsRow("IMSI", inst.device_state?.imsi_masked)}
-        ${dsRow("ICCID", inst.device_state?.iccid_masked)}
+        ${dsRow("IMEI", inst.device_state?.imei)}
+        ${dsRow("IMSI", inst.device_state?.imsi)}
+        ${dsRow("ICCID", inst.device_state?.iccid)}
         ${sample?.cell_id ? `<div><span>Cell ID</span><b>${esc(sample.cell_id)}${Number.isFinite(cidNum) ? ` (0x${cidNum.toString(16).toUpperCase()})` : ""}</b></div>` : ""}
         ${Number.isFinite(cidNum) ? `<div><span>eNB / Cell</span><b>${Math.floor(cidNum / 256)} / ${cidNum % 256}</b></div>` : ""}
         ${dsRow("PCI", sample?.pci)}
