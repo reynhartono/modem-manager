@@ -725,7 +725,7 @@ async function loadStatus() {
       if (arr.length) samplesById.set(inst.id, arr[arr.length - 1]);
     } catch (_) { /* cell rows omitted */ }
   }));
-  $("status-bodies").innerHTML = (backupTs ? `<p class="muted">Last backup ${fmtTime(backupTs)}</p>` : "") + instances.map((inst) => {
+  $("status-bodies").innerHTML = (backupTs ? `<p class="muted backup-line">Last backup ${fmtTime(backupTs)}</p>` : "") + instances.map((inst) => {
     const h = byId.get(inst.id) || {};
     const sample = samplesById.get(inst.id) || null;
     const cidNum = sample?.cell_id != null ? Number(sample.cell_id) : NaN;
