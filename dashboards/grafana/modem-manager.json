@@ -94,7 +94,7 @@
       "type": "timeseries",
       "description": "",
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 20,
         "w": 12,
         "h": 8
@@ -485,7 +485,7 @@
       "type": "timeseries",
       "description": "",
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 4,
         "w": 12,
         "h": 8
@@ -609,7 +609,7 @@
       "type": "timeseries",
       "description": "",
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 4,
         "w": 12,
         "h": 8
@@ -725,7 +725,7 @@
       "description": "",
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -831,7 +831,7 @@
       "description": "",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -991,7 +991,7 @@
       "description": "",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -1046,7 +1046,7 @@
       "description": "",
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -1102,7 +1102,7 @@
       "gridPos": {
         "x": 0,
         "y": 36,
-        "w": 12,
+        "w": 24,
         "h": 6
       },
       "targets": [
@@ -1130,10 +1130,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 12,
-        "y": 36,
+        "x": 0,
+        "y": 42,
         "w": 6,
-        "h": 6
+        "h": 4
       },
       "targets": [
         {
@@ -1185,10 +1185,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 18,
-        "y": 36,
+        "x": 6,
+        "y": 42,
         "w": 6,
-        "h": 6
+        "h": 4
       },
       "targets": [
         {
@@ -1245,9 +1245,9 @@
       "description": "",
       "gridPos": {
         "x": 0,
-        "y": 42,
-        "w": 8,
-        "h": 6
+        "y": 46,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1300,10 +1300,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 8,
-        "y": 42,
-        "w": 8,
-        "h": 6
+        "x": 6,
+        "y": 46,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1351,10 +1351,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 16,
-        "y": 42,
-        "w": 8,
-        "h": 6
+        "x": 12,
+        "y": 46,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1406,10 +1406,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 0,
-        "y": 48,
-        "w": 8,
-        "h": 6
+        "x": 12,
+        "y": 42,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1465,10 +1465,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 8,
-        "y": 48,
-        "w": 8,
-        "h": 6
+        "x": 18,
+        "y": 42,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1524,10 +1524,10 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 16,
-        "y": 48,
-        "w": 8,
-        "h": 6
+        "x": 18,
+        "y": 46,
+        "w": 6,
+        "h": 4
       },
       "targets": [
         {
@@ -1584,10 +1584,10 @@
       "type": "table",
       "description": "Current serving cell identity (changes on reselection).",
       "gridPos": {
-        "x": 0,
-        "y": 54,
-        "w": 24,
-        "h": 5
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
       },
       "targets": [
         {
