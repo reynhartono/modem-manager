@@ -686,6 +686,10 @@ async function resumeStkSession() {
 }
 
 /* ---------------- Status ---------------- */
+function dsRow(label, v) {
+  return v ? `<div><span>${esc(label)}</span><b>${esc(v)}</b></div>` : "";
+}
+
 async function loadStatus() {
   const health = await api("/health");
   const byId = new Map((health.modems || []).map((m) => [m.id, m]));
@@ -697,6 +701,15 @@ async function loadStatus() {
         <div><span>Brand / model</span><b>${esc(inst.brand)}${inst.model ? " · " + esc(inst.model) : ""}</b></div>
         <div><span>Firmware</span><b>${esc(inst.firmware || "—")}</b></div>
         ${inst.device_state?.carrier_full || inst.device_state?.carrier_short ? `<div><span>Carrier</span><b>${esc(inst.device_state.carrier_full || inst.device_state.carrier_short)}</b></div>` : ""}
+        ${dsRow("Serial", inst.device_state?.serial_number)}
+        ${dsRow("Hardware", inst.device_state?.hardware_version)}
+        ${dsRow("WAN IP", inst.device_state?.wan_ip)}
+        ${dsRow("WAN IPv6", inst.device_state?.wan_ipv6)}
+        ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Mobile data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
+        ${inst.device_state?.wifi_clients != null ? `<div><span>WiFi</span><b>${esc([inst.device_state.wifi_ssid, `${inst.device_state.wifi_clients} client(s)`, inst.device_state.wifi_channel ? `ch ${inst.device_state.wifi_channel}` : ""].filter(Boolean).join(" · "))}</b></div>` : ""}
+        ${inst.device_state?.update_progress ? `<div><span>Update</span><b>Downloading ${esc(String(inst.device_state.update_progress))}%</b></div>` : inst.device_state?.update_status ? `<div><span>Update</span><b>${esc(inst.device_state.update_status)}</b></div>` : ""}
+        ${inst.device_state?.send_total != null ? `<div><span>Last send</span><b>${esc(String(inst.device_state.send_succeeded ?? "?"))}/${esc(String(inst.device_state.send_total))} ok${inst.device_state.send_failed ? `, ${esc(String(inst.device_state.send_failed))} failed` : ""}</b></div>` : ""}
+        ${inst.device_state?.month_data_limit ? `<div><span>Monthly cap</span><b>${esc(inst.device_state.month_data_limit)} (from day ${esc(inst.device_state.month_start_day || "?")})</b></div>` : ""}
         ${inst.device_state?.sms_storage_full === 1 ? `<div><span>SMS storage</span><b>Full</b></div>` : ""}
         <div><span>Last poll</span><b>${fmtTime(inst.last_poll_at ?? h.last_poll_at)}</b></div>
         <div><span>Last error</span><b>${esc(h.last_error || "—")}</b></div>
