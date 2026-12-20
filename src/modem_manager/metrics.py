@@ -218,9 +218,9 @@ def render_metrics(
                 device_state.get("carrier_full") or device_state.get("carrier_short") or ""
             )
             plmn = str(device_state.get("plmn_numeric") or "")
-            rat_label = {"7": "LTE"}.get(
-                str(device_state.get("rat") or ""), str(device_state.get("rat") or "")
-            )
+            # Adapters canonicalize firmware RAT codes (e.g. Huawei 7 -> LTE);
+            # the exporter passes the canonical value through untouched.
+            rat_label = str(device_state.get("rat") or "")
             reg_state = str(device_state.get("reg_state") or "")
             r.add(
                 "modem_network_info",

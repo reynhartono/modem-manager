@@ -111,6 +111,22 @@ def _decode_body(value: Any) -> str | None:
     return str(value)
 
 
+# Firmware numeric radio-access-technology codes, verified live on B310
+# hardware (both code spaces observed while camped on LTE):
+#   net/current_plmn `Rat`                    7  -> LTE
+#   monitoring/status `CurrentNetworkType`    19 -> LTE
+# Unknown codes pass through raw — never guess a mapping.
+_RAT_PLMN_NAMES = {"7": "LTE"}
+_NETWORK_TYPE_NAMES = {"19": "LTE"}
+
+
+def _rat_name(value: Any, names: dict[str, str]) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return names.get(text, text)
+
+
 def _as_int(value: Any) -> int | None:
     # Firmware sends unit suffixes: "-82dBm", "-7dB" (live-verified Phase 1).
     match = _NUMBER_RE.match(str(value)) if value is not None else None
@@ -366,7 +382,7 @@ class HuaweiAdapter(ModemAdapter):
             sinr_db=_as_float(_pick(sig, ("sinr",))),
             rssi_dbm=_as_int(_pick(sig, ("rssi",))),
             signal_bars=signal_bars,
-            network_type=str(network_type) if network_type is not None else None,
+            network_type=_rat_name(network_type, _NETWORK_TYPE_NAMES) or None,
             band=str(band) if band is not None else None,
             cell_id=str(cell_id) if cell_id is not None else None,
             pci=str(pci) if pci is not None else None,
@@ -443,7 +459,7 @@ class HuaweiAdapter(ModemAdapter):
             "carrier_full": _str(plmn, "fullname"),
             "carrier_short": _str(plmn, "shortname"),
             "plmn_numeric": _str(plmn, "numeric"),
-            "rat": _str(plmn, "rat"),
+            "rat": _rat_name(_str(plmn, "rat"), _RAT_PLMN_NAMES),
             "reg_state": _str(plmn, "state"),
             "lte_band": _str(netmode, "lteband"),
             "network_band": _str(netmode, "networkband"),

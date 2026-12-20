@@ -233,7 +233,7 @@ def test_status_mapping() -> None:
     assert status.signal_bars == 5  # from monitoring/status SignalIcon
     assert status.cell_id == "13580360"
     assert status.pci == "295"
-    assert status.network_type == "19"
+    assert status.network_type == "LTE"
 
 
 def test_modem_clock_parsing() -> None:
@@ -270,6 +270,7 @@ def test_device_state_parsing() -> None:
     assert state["unread_message"] == 2
     assert state["carrier_full"] == "Test Carrier"
     assert state["plmn_numeric"] == "51010"
+    assert state["rat"] == "LTE"
     assert state["lte_band"] == "3"
     assert state["antenna1_status"] == "1"
     assert state["smsc"] == "+62000"

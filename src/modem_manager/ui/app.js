@@ -81,13 +81,6 @@ function fmtConvDate(conv) {
   }
   return "";
 }
-function netLabel(v) {
-  if (v == null || v === "") return "—";
-  const s = String(v);
-  // Firmware RAT/network codes are numeric; 7 = LTE (verified live:
-  // device/signal mode=7 + current_plmn Rat=7 while on LTE).
-  return s === "7" ? "LTE" : s;
-}
 function fmtDuration(sec) {
   if (sec == null) return "—";
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
@@ -215,7 +208,7 @@ async function loadDashboard() {
       <div class="card span2">
         <div class="cardhead"><h2>Signal · ${esc(inst.id)}</h2><span class="pill">${inst.up ? '<span class="ok-dot"></span> up' : '<span class="ok-dot down"></span> down'}</span>${inst.device_state?.sms_storage_full === 1 ? '<span class="pill bad">SMS storage full</span>' : ""}${inst.device_state?.simlock_enable === 1 && inst.device_state?.simlock_remain_times === 0 ? '<span class="pill bad">SIM locked</span>' : ""}</div>
         <div class="signal-row">
-          <div class="gauge-wrap"><div class="gauge">${gauge}</div><div class="carrier-under">${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</div><div class="net-under">${esc(netLabel(inst.device_state?.rat || last.network_type))}${last.band ? " · " + esc(last.band) : ""}</div></div>
+          <div class="gauge-wrap"><div class="gauge">${gauge}</div><div class="carrier-under">${esc(inst.device_state?.carrier_full || inst.device_state?.carrier_short || "—")}</div><div class="net-under">${esc(inst.device_state?.rat || last.network_type || "—")}${last.band ? " · " + esc(last.band) : ""}</div></div>
           <div class="kv">
             ${inst.device_state?.dataswitch_enabled != null ? `<div><span>Data</span><b>${inst.device_state.dataswitch_enabled ? "On" : "Off"}</b></div>` : ""}
             <div><span>Poll</span><b>${fmtClock(inst.last_poll_at)}</b></div>

@@ -28,7 +28,10 @@ detail, and traffic capabilities that the archive/API/exporter goals require.
 
 **SignalInfo**: `rsrp_dbm`, `rsrq_db`, `sinr_db`, `rssi_dbm`, `signal_bars`,
 `network_type`, `band`, `cell_id`, `plmn`, `operator` — every field nullable;
-adapters fill what their firmware exposes.
+adapters fill what their firmware exposes. Adapters canonicalize firmware
+RAT/network codes to names (`LTE`, …) in `network_type` and
+`device_state.rat`; unknown codes pass through raw — core, UI, and metrics
+never map firmware codes themselves.
 
 **TrafficInfo**: `up_bytes`, `down_bytes`, `total_bytes`, `period_start`,
 plus raw extras preserved under `extra` (brand counters must not be dropped
