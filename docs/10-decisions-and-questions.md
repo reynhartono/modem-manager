@@ -32,6 +32,7 @@ docs in the same commit, before implementation relies on the new default.
 | Q5 | Multipart SMS reassembly | Store parts separately in v1 (`is_part` rows); reassemble later only if a target brand needs it |
 | Q6 | Outbound new-SMS webhook (ntfy/HA-style push) | Not implemented; placeholder env vars removed — revisit only if operator wants push notifications |
 | Q7 | Which instance sends Alertmanager SMS when several exist | First enabled send-capable instance (D10) |
+| Q8 | RAT code mapping scope across Huawei models/firmware | Known limitation: mappings verified live on B310 only — PLMN `Rat` 7→LTE, status `CurrentNetworkType` 19→LTE (both corroborated on newer HiLink generations; older firmware uses a different enum where status `7` meant HSDPA). Unknown codes pass through raw (fail-soft: numeric display, never a wrong name); revisit when a second model/firmware is verified |
 
 ## Resolved during design research (evidence, not preference)
 
