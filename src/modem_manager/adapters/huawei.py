@@ -127,14 +127,25 @@ def _rat_name(value: Any, names: dict[str, str]) -> str:
     return names.get(text, text)
 
 
+def _numeric_text(value: Any) -> str | None:
+    # Firmware sends unit suffixes ("-82dBm", live-verified Phase 1) and,
+    # at the edges of its reporting range, comparator-saturated values
+    # (">=-51dBm" RSSI ceiling, live 2026-12-20). The numeric part is the
+    # saturation bound; raw captures preserve the exact string.
+    if value is None:
+        return None
+    return str(value).strip().lstrip("><=").strip() or None
+
+
 def _as_int(value: Any) -> int | None:
-    # Firmware sends unit suffixes: "-82dBm", "-7dB" (live-verified Phase 1).
-    match = _NUMBER_RE.match(str(value)) if value is not None else None
+    text = _numeric_text(value)
+    match = _NUMBER_RE.match(text) if text is not None else None
     return int(float(match.group(1))) if match else None
 
 
 def _as_float(value: Any) -> float | None:
-    match = _NUMBER_RE.match(str(value)) if value is not None else None
+    text = _numeric_text(value)
+    match = _NUMBER_RE.match(text) if text is not None else None
     return float(match.group(1)) if match else None
 
 

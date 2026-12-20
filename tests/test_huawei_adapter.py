@@ -236,6 +236,17 @@ def test_status_mapping() -> None:
     assert status.network_type == "LTE"
 
 
+def test_saturated_signal_values_parse() -> None:
+    client = StubClient()
+    client.device.signal = lambda: {
+        "rsrp": "-82dBm", "rsrq": "-12dB", "rssi": ">=-51dBm", "sinr": "5dB",
+    }
+    adapter, _c, _conn = make_adapter(client)
+    status = adapter.get_status()
+    assert status.rssi_dbm == -51  # saturation bound from ">=-51dBm"
+    assert status.rsrp_dbm == -82
+
+
 def test_modem_clock_parsing() -> None:
     import calendar
 
