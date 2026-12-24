@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from huawei_lte_api.exceptions import (
@@ -13,6 +14,7 @@ from huawei_lte_api.exceptions import (
 
 from modem_manager.adapters.base import (
     ModemAuthError,
+    ModemError,
     RawCapture,
     SessionExpiredError,
 )
@@ -168,6 +170,7 @@ class StubSms:
         self.sms_count_exc: Exception | None = None
         self.sms_count_calls = 0
         self.on_list = None  # callback simulating the capture hook
+        self.list_result: Any = None  # overrides SAMPLE_DICTS when set
 
     def send_status(self):
         return {"CurIndex": "1", "TotalCount": "2", "SucPhone": "+15550001001", "FailPhone": ""}
@@ -185,6 +188,8 @@ class StubSms:
                      sort_type=None, ascending=False):
         if self.on_list is not None:
             self.on_list()
+        if self.list_result is not None:
+            return self.list_result
         return SAMPLE_DICTS
 
 
@@ -435,3 +440,68 @@ def test_slice_messages_static() -> None:
     slices = HuaweiAdapter._slice_messages(SAMPLE_BODY)
     assert len(slices) == 2
     assert slices[0].startswith("<Message>")
+
+
+# -- Shape hardening (2026-12-24 incident: AttributeError wedged every cycle) --
+
+def test_get_messages_tolerates_none_messages_node() -> None:
+    adapter, client, _conn = make_adapter()
+    client.sms.list_result = {"Count": "0", "Messages": None}
+    assert adapter.get_messages("inbox") == []
+
+
+def test_get_messages_tolerates_bare_ok_result() -> None:
+    adapter, client, _conn = make_adapter()
+    client.sms.list_result = "OK"
+    assert adapter.get_messages("inbox") == []
+
+
+def test_get_messages_tolerates_none_message_list() -> None:
+    adapter, client, _conn = make_adapter()
+    client.sms.list_result = {"Count": "0", "Messages": {"Message": None}}
+    assert adapter.get_messages("inbox") == []
+
+
+def test_device_state_skips_non_dict_section() -> None:
+    adapter, client, _conn = make_adapter()
+    client.pin.status = lambda: "OK"  # type: ignore[method-assign]
+    state = adapter.get_device_state()
+    assert state["carrier_full"] == "Test Carrier"
+    assert "sim_state" not in state
+
+
+def test_sms_count_non_dict_is_modem_error() -> None:
+    adapter, client, _conn = make_adapter()
+    client.sms.sms_count = lambda: "OK"  # type: ignore[method-assign]
+    with pytest.raises(ModemError):
+        adapter.get_sms_count("inbox")
+
+
+def test_get_status_tolerates_none_signal() -> None:
+    adapter, client, _conn = make_adapter()
+    client.device.signal = lambda: None  # type: ignore[method-assign]
+    status = adapter.get_status()
+    assert status.rsrp_dbm is None
+    assert status.signal_bars == 5  # monitoring/status fallback still applies
+
+
+def test_call_relogins_on_library_attribute_error() -> None:
+    adapter, client, conn = make_adapter()
+    client.sms.sms_count_exc = AttributeError("'str' object has no attribute 'get'")
+    assert adapter.get_sms_count("inbox") == 2
+    assert conn.user_session.login_calls == [("admin", "secret", True)]
+
+
+def test_call_attribute_error_relogin_rate_limited() -> None:
+    adapter, client, conn = make_adapter()
+
+    def always_attr() -> None:
+        raise AttributeError("wedged")
+
+    client.sms.sms_count = always_attr  # type: ignore[method-assign]
+    with pytest.raises(SessionExpiredError):
+        adapter.get_sms_count("inbox")
+    assert len(conn.user_session.login_calls) == 1
+    with pytest.raises(SessionExpiredError):
+        adapter.get_sms_count("inbox")
+    assert len(conn.user_session.login_calls) == 1  # no second login within window

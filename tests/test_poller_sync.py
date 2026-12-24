@@ -203,3 +203,58 @@ def test_unknown_command_type_marks_unsupported(poller) -> None:
     assert poller_obj.process_commands_once() == 1
     cmd = store.get_command(cmd_id)
     assert cmd["status"] == "unsupported"
+
+
+# -- Error detail + transition logging (2026-12-24 incident) -----------------
+
+def _boom_status(fake, exc: Exception) -> None:
+    def boom():
+        raise exc
+    fake.get_status = boom  # type: ignore[method-assign]
+
+
+def test_cycle_records_shape_error_detail(poller) -> None:
+    poller_obj, store, fake = poller
+    _boom_status(fake, AttributeError("'str' object has no attribute 'get'"))
+    summary = poller_obj.cycle_once(force_full=True)
+    assert "AttributeError" in summary["errors"]
+    state = store.get_sync_state("modem-1")
+    assert state["consecutive_errors"] >= 1
+    assert "AttributeError" in (state["last_error_detail"] or "")
+    assert "no attribute 'get'" in state["last_error_detail"]
+
+
+def test_cycle_clears_error_detail_on_success(poller) -> None:
+    poller_obj, store, fake = poller
+    orig = fake.get_status
+    _boom_status(fake, AttributeError("shape boom"))
+    poller_obj.cycle_once(force_full=True)
+    assert store.get_sync_state("modem-1")["last_error_detail"]
+    fake.get_status = orig  # type: ignore[method-assign]
+    poller_obj.cycle_once(force_full=True)
+    state = store.get_sync_state("modem-1")
+    assert state["last_error_detail"] is None
+    assert state["consecutive_errors"] == 0
+
+
+def test_cycle_detail_skips_modem_errors(poller) -> None:
+    from modem_manager.adapters.base import ModemError
+
+    poller_obj, store, fake = poller
+    _boom_status(fake, ModemError("100003: No rights (needs login)"))
+    poller_obj.cycle_once(force_full=True)
+    state = store.get_sync_state("modem-1")
+    assert state["last_error_class"] == "ModemError"
+    assert state["last_error_detail"] is None
+
+
+def test_cycle_logs_section_failure_once_per_signature(poller, caplog) -> None:
+    import logging
+
+    poller_obj, _store, fake = poller
+    _boom_status(fake, AttributeError("shape boom"))
+    with caplog.at_level(logging.ERROR, logger="modem_manager.poller"):
+        poller_obj.cycle_once(force_full=True)
+        poller_obj.cycle_once(force_full=True)
+    hits = [r for r in caplog.records if "shape boom" in r.getMessage()]
+    assert len(hits) == 1

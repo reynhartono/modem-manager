@@ -237,7 +237,8 @@ MIGRATIONS: list[str] = [
         last_full_sync_at INTEGER,
         last_count_json TEXT,
         consecutive_errors INTEGER NOT NULL DEFAULT 0,
-        last_error_class TEXT
+        last_error_class TEXT,
+        last_error_detail TEXT
     );
 
     CREATE TABLE IF NOT EXISTS commands (
@@ -344,6 +345,14 @@ class Store:
             if "pci" not in scols:
                 self._conn.execute(
                     "ALTER TABLE signal_samples ADD COLUMN pci TEXT"
+                )
+            sycols = {
+                r[1]
+                for r in self._conn.execute("PRAGMA table_info(sync_state)")
+            }
+            if "last_error_detail" not in sycols:
+                self._conn.execute(
+                    "ALTER TABLE sync_state ADD COLUMN last_error_detail TEXT"
                 )
             self._conn.execute("DROP INDEX IF EXISTS idx_messages_pull")
             self._conn.execute(
@@ -856,6 +865,7 @@ class Store:
         instance_id: str,
         counts: dict[str, Any] | None = None,
         error_class: str | None = None,
+        error_detail: str | None = None,
         full_sync: bool = False,
     ) -> None:
         ts = _now()
@@ -869,8 +879,9 @@ class Store:
                 """
                 INSERT INTO sync_state
                     (instance_id, last_poll_at, last_full_sync_at,
-                     last_count_json, consecutive_errors, last_error_class)
-                VALUES (?, ?, ?, ?, ?, ?)
+                     last_count_json, consecutive_errors, last_error_class,
+                     last_error_detail)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(instance_id) DO UPDATE SET
                     last_poll_at=excluded.last_poll_at,
                     last_full_sync_at=CASE WHEN ? THEN excluded.last_poll_at
@@ -878,12 +889,13 @@ class Store:
                     last_count_json=COALESCE(excluded.last_count_json,
                                              sync_state.last_count_json),
                     consecutive_errors=excluded.consecutive_errors,
-                    last_error_class=excluded.last_error_class
+                    last_error_class=excluded.last_error_class,
+                    last_error_detail=excluded.last_error_detail
                 """,
                 (
                     instance_id, ts, ts if full_sync else None,
                     json.dumps(counts) if counts is not None else None,
-                    errors, error_class, 1 if full_sync else 0,
+                    errors, error_class, error_detail, 1 if full_sync else 0,
                 ),
             )
             self._conn.commit()

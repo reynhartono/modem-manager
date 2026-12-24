@@ -15,6 +15,7 @@ from __future__ import annotations
 import calendar
 import logging
 import re
+import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Callable, TypeVar
@@ -73,6 +74,9 @@ _EXPIRED_ERRORS = (
     ResponseErrorLoginRequiredException,
     ResponseErrorLoginCsrfException,
 )
+# Minimum gap between session-recovering relogins (see _call): a wedged
+# session must not turn into a login storm when calls retry every cycle.
+_RELOGIN_MIN_INTERVAL = 30.0
 _BOX_TYPES = {
     "inbox": BoxTypeEnum.LOCAL_INBOX,
     "sent": BoxTypeEnum.LOCAL_SENT,
@@ -150,6 +154,10 @@ def _as_float(value: Any) -> float | None:
 
 
 def _lower_dict(d: dict[str, Any]) -> dict[str, Any]:
+    # Firmware/library shapes vary (None for empty elements, bare "OK", lists):
+    # a non-dict section reads as empty instead of wedging the whole poll.
+    if not isinstance(d, dict):
+        return {}
     return {str(k).lower(): v for k, v in d.items()}
 
 
@@ -261,6 +269,7 @@ class HuaweiAdapter(ModemAdapter):
         self._username = username
         self._password = password
         self._captures: list[RawCapture] = []
+        self._last_relogin_at = 0.0
         if _client is not None:
             # Test seam: stub client/connection, no network objects.
             self._client = _client
@@ -319,6 +328,7 @@ class HuaweiAdapter(ModemAdapter):
 
     # -- relogin-aware call wrapper ---------------------------------------
     def _relogin(self) -> None:
+        self._last_relogin_at = time.monotonic()
         user_session = getattr(self._connection, "user_session", None)
         if user_session is None:
             raise SessionExpiredError("no user session (credentials not configured)")
@@ -342,6 +352,22 @@ class HuaweiAdapter(ModemAdapter):
                 result = fn()
             except _EXPIRED_ERRORS as exc:
                 raise SessionExpiredError(type(exc).__name__) from exc
+        except AttributeError as exc:
+            # A library-internal AttributeError on the POST/session paths
+            # usually means the token/session handling wedged (2026-12-24
+            # incident: every cycle failed for ~3 days because no recovery
+            # path engaged; only a process restart forced a fresh login).
+            # Fresh login is the in-process equivalent — rate-limited so a
+            # deterministic shape bug retries at most once per interval
+            # instead of login-storming the modem every cycle.
+            if time.monotonic() - self._last_relogin_at < _RELOGIN_MIN_INTERVAL:
+                raise SessionExpiredError(type(exc).__name__) from exc
+            self._relogin()
+            self._captures.clear()
+            try:
+                result = fn()
+            except (AttributeError, *_EXPIRED_ERRORS) as exc2:
+                raise SessionExpiredError(type(exc2).__name__) from exc2
         except _LOGIN_ERRORS as exc:
             raise ModemAuthError(type(exc).__name__) from exc
         return result, self._take_captures()
@@ -407,7 +433,10 @@ class HuaweiAdapter(ModemAdapter):
         def _section(fn: Any) -> dict[str, Any]:
             try:
                 data, _caps = self._call(fn)
-            except ModemError:
+            except Exception:
+                # Best-effort snapshot: any section failure (modem error or a
+                # library/shape surprise) skips only this section. The poller
+                # logs section failures on transition (see cycle_once).
                 return {}
             return _lower_dict(data or {})
 
@@ -455,7 +484,7 @@ class HuaweiAdapter(ModemAdapter):
                 wifi_clients = len(inner) if inner is not None else 1
             elif hosts_val is not None:
                 wifi_clients = _as_int(hosts_val)
-        except ModemError:
+        except Exception:
             wifi_clients = None
         state: dict[str, Any] = {
             "sim_state": _str(pin, "simstate"),
@@ -527,7 +556,7 @@ class HuaweiAdapter(ModemAdapter):
     def get_modem_clock(self) -> dict[str, Any]:
         try:
             data, _caps = self._call(lambda: self._client.s_ntp.get_settings())
-        except ModemError:
+        except Exception:
             return {"epoch": None, "tz_offset_seconds": None}
         lowered = _lower_dict(data or {})
         tz_seconds = _parse_tz_offset(_pick(lowered, ("timezone",)))
@@ -659,7 +688,14 @@ class HuaweiAdapter(ModemAdapter):
                 ascending=False,
             )
         )
-        raw_messages = result.get("Messages", {}).get("Message", [])
+        # Shape-guard: empty boxes arrive as Messages=None (xmltodict) and a
+        # wedged session can yield bare non-dict results; both read as empty.
+        messages_node = result.get("Messages") if isinstance(result, dict) else None
+        if not isinstance(messages_node, dict):
+            messages_node = {}
+        raw_messages = messages_node.get("Message", [])
+        if raw_messages is None:
+            raw_messages = []
         if isinstance(raw_messages, dict):
             raw_messages = [raw_messages]
         capture = self._last_capture(caps, "sms/sms-list")
@@ -667,6 +703,8 @@ class HuaweiAdapter(ModemAdapter):
         aligned = len(slices) == len(raw_messages)
         messages: list[Message] = []
         for idx, raw in enumerate(raw_messages):
+            if not isinstance(raw, dict):
+                continue
             content = raw.get("Content", "")
             if isinstance(content, dict):
                 content = content.get("#text", "")

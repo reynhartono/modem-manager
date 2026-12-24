@@ -318,3 +318,34 @@ def test_backup_snapshot_integrity(tmp_path) -> None:
     finally:
         conn.close()
     store.close()
+
+
+def test_sync_state_gains_error_detail_column_on_old_db(tmp_path) -> None:
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        """CREATE TABLE sync_state (
+            instance_id TEXT PRIMARY KEY, last_poll_at INTEGER,
+            last_full_sync_at INTEGER, last_count_json TEXT,
+            consecutive_errors INTEGER NOT NULL DEFAULT 0,
+            last_error_class TEXT)"""
+    )
+    conn.execute(
+        "INSERT INTO sync_state VALUES ('modem-1', 111, 222, NULL, 3, 'AttributeError')"
+    )
+    conn.commit()
+    conn.close()
+    store = Store(path)
+    state = store.get_sync_state("modem-1")
+    assert state["last_error_detail"] is None
+    assert state["consecutive_errors"] == 3
+    store.record_poll(
+        "modem-1",
+        error_class="AttributeError",
+        error_detail="AttributeError: shape boom",
+    )
+    state = store.get_sync_state("modem-1")
+    assert state["last_error_detail"] == "AttributeError: shape boom"
+    store.record_poll("modem-1")
+    assert store.get_sync_state("modem-1")["last_error_detail"] is None
+    store.close()

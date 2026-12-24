@@ -137,7 +137,9 @@ Phonebook snapshot replaced wholesale on each refresh (hourly / poll-now).
 ### `sync_state`
 
 One row per instance: `instance_id`, `last_poll_at`, `last_full_sync_at`,
-`last_count_json`, `consecutive_errors`, `last_error_class`. Drives poller
+`last_count_json`, `consecutive_errors`, `last_error_class`,
+`last_error_detail` (shape/programming error text only, e.g.
+`AttributeError: ...`; transport/modem errors stay class-only). Drives poller
 scheduling and the `modem_up` metric.
 
 ## Rules

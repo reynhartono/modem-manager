@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import threading
 import time
 import traceback
@@ -28,6 +29,13 @@ from .config import (
     parse_poll_settings,
 )
 from .store import Store, content_hash
+
+logger = logging.getLogger(__name__)
+
+# Exception types whose messages are code-level (shape/programming errors):
+# safe to persist as last_error_detail. Modem/library transport errors may
+# embed request URLs, so those stay class-only (see _note_poll_error).
+_DETAIL_EXC_TYPES = (AttributeError, TypeError, KeyError, ValueError, IndexError)
 
 
 def _oldest_first_key(msg) -> tuple[str, int, str, str]:
@@ -89,6 +97,7 @@ class ModemPoller:
         self._last_sms_check_at = 0.0
         self._last_full_sync_at = 0.0
         self._last_counts: dict[str, int] = {}
+        self._error_sigs: dict[str, tuple[str, str]] = {}
         self._last_send_at = 0.0
         self.error_counts: dict[str, int] = {}
         self._batch_id: int | None = None  # message batch of the current cycle (lazy)
@@ -158,12 +167,14 @@ class ModemPoller:
         self._last_status_at = time.monotonic()
         try:
             traffic = self.adapter.get_traffic()
-        except NotSupportedError:
+        except Exception:
+            # Best-effort tail: a traffic failure must not wedge device_state,
+            # phonebook, or clock refreshes (the cycle logs the transition).
             return
         self.store.upsert_traffic(self.instance_id, traffic)
         try:
             device_state = self.adapter.get_device_state()
-        except (ModemError, NotSupportedError):
+        except Exception:
             device_state = {}
         if device_state:
             self.store.set_device_state(self.instance_id, device_state)
@@ -173,7 +184,7 @@ class ModemPoller:
             try:
                 entries = self.adapter.get_phonebook()
                 phonebook_ok = True
-            except (ModemError, NotSupportedError):
+            except Exception:
                 entries, phonebook_ok = [], False
             if phonebook_ok:
                 self.store.replace_phonebook(self.instance_id, entries)
@@ -181,7 +192,7 @@ class ModemPoller:
             self._last_clock_at = now_mono
             try:
                 clock = self.adapter.get_modem_clock()
-            except (ModemError, NotSupportedError):
+            except Exception:
                 clock = {}
             tz = clock.get("tz_offset_seconds")
             tz_source = "sntp"
@@ -821,9 +832,38 @@ class ModemPoller:
         }
 
     # -- cycle / loop -------------------------------------------------------------
+    def _note_poll_error(self, section: str, exc: Exception) -> str | None:
+        """Log a section failure once per distinct signature; return storable detail.
+
+        The 2026-12-24 incident ran for ~3 days with only the exception
+        class recorded — no message, no traceback — so the failing line
+        was unrecoverable after the restart that cleared it. Distinct
+        (class, message) signatures log once (with traceback) per section
+        until the section succeeds again. Detail text is persisted only
+        for shape/programming errors (code-level messages, no URLs or
+        bodies); modem/transport errors stay class-only in the DB.
+        """
+        sig = (type(exc).__name__, str(exc)[:200])
+        if self._error_sigs.get(section) != sig:
+            self._error_sigs[section] = sig
+            logger.error(
+                "poll section %s failed: %s: %s",
+                section,
+                sig[0],
+                sig[1],
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
+        if isinstance(exc, _DETAIL_EXC_TYPES):
+            return f"{sig[0]}: {sig[1]}"[:300]
+        return None
+
+    def _clear_poll_error(self, section: str) -> None:
+        self._error_sigs.pop(section, None)
+
     def cycle_once(self, force_full: bool = False) -> dict[str, Any]:
         summary: dict[str, Any] = {}
         errors: list[str] = []
+        first_detail: str | None = None
         self._batch_id = None
         now_mono = time.monotonic()
         now_epoch = int(time.time())
@@ -832,13 +872,21 @@ class ModemPoller:
             if force_full or now_mono - self._last_status_at >= self.settings.status_seconds:
                 self.poll_status_once()
                 summary["status"] = "ok"
+                self._clear_poll_error("status")
         except Exception as exc:
+            detail = self._note_poll_error("status", exc)
+            if first_detail is None:
+                first_detail = detail
             errors.append(type(exc).__name__)
             summary["status"] = {"error": type(exc).__name__}
         try:
             if force_full or now_mono - self._last_sms_check_at >= self.settings.sms_seconds:
                 summary["sms_check"] = self.sms_check_once()
+                self._clear_poll_error("sms_check")
         except Exception as exc:
+            detail = self._note_poll_error("sms_check", exc)
+            if first_detail is None:
+                first_detail = detail
             errors.append(type(exc).__name__)
             summary["sms_check"] = {"error": type(exc).__name__}
         full_due = (
@@ -849,16 +897,28 @@ class ModemPoller:
             try:
                 summary["health"] = self.poll_health_once()
                 summary["full_sync"] = self.full_sync_once()
+                self._clear_poll_error("full_sync")
             except Exception as exc:
+                detail = self._note_poll_error("full_sync", exc)
+                if first_detail is None:
+                    first_detail = detail
                 errors.append(type(exc).__name__)
                 summary["full_sync"] = {"error": type(exc).__name__}
         try:
             summary["commands_processed"] = self.process_commands_once()
+            self._clear_poll_error("commands")
         except Exception as exc:
+            detail = self._note_poll_error("commands", exc)
+            if first_detail is None:
+                first_detail = detail
             errors.append(type(exc).__name__)
         try:
             self.poll_ussd_once()
+            self._clear_poll_error("ussd")
         except Exception as exc:
+            detail = self._note_poll_error("ussd", exc)
+            if first_detail is None:
+                first_detail = detail
             errors.append(type(exc).__name__)
         for error_class in errors:
             self.error_counts[error_class] = self.error_counts.get(error_class, 0) + 1
@@ -866,6 +926,7 @@ class ModemPoller:
             self.instance_id,
             counts=self._last_counts or None,
             error_class=errors[0] if errors else None,
+            error_detail=first_detail if errors else None,
             full_sync=bool(full_due and "full_sync" in summary and "error" not in summary.get("full_sync", {})),
         )
         summary["errors"] = errors
