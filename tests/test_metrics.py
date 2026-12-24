@@ -159,3 +159,17 @@ def test_alert_rules_valid() -> None:
         "ModemSimLocked",
         "ModemDataSwitchOff",
     ]
+
+
+def test_poll_errors_zero_baseline_when_healthy(tmp_path) -> None:
+    from modem_manager.metrics import render_metrics
+
+    store = Store(tmp_path / "a.db")
+    fake = FakeAdapter("modem-1")
+    poller = ModemPoller(store, fake, PollSettings())
+    text = render_metrics(store, {"modem-1": poller})
+    assert 'modem_poll_errors_total{instance="modem-1",class="none"} 0' in text
+    poller.error_counts["ModemError"] = 3
+    text = render_metrics(store, {"modem-1": poller})
+    assert 'modem_poll_errors_total{instance="modem-1",class="ModemError"} 3' in text
+    assert 'class="none"' not in text

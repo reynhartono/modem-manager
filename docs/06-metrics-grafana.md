@@ -35,7 +35,7 @@ Counters:
 | `modem_sms_received_total` | `instance` | Newly archived inbox messages |
 | `modem_ussd_runs_total` | `instance`, `result` | `success\|timeout\|error` |
 | `modem_stk_runs_total` | `instance`, `result` | `success\|timeout\|error\|blocked_cmdtype` |
-| `modem_poll_errors_total` | `instance`, `class` | Error class from `docs/02-adapters.md`, no free-text labels |
+| `modem_poll_errors_total` | `instance`, `class` | Error class from `docs/02-adapters.md`, no free-text labels; healthy pollers emit `class="none" 0` so panels show 0, not "No data" |
 | `modem_webhook_alerts_total` | `instance`, `status` | Alertmanager→SMS sends (`firing\|resolved`) |
 
 **No phone-number labels, ever** (cardinality + privacy). Conversation-level

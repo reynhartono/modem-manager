@@ -278,11 +278,21 @@ def render_metrics(
                     count, "counter", "SIM Toolkit scripted runs by outcome.",
                 )
 
-        for error_class, count in sorted(poller.error_counts.items()):
+        if poller.error_counts:
+            for error_class, count in sorted(poller.error_counts.items()):
+                r.add(
+                    "modem_poll_errors_total",
+                    {"instance": instance_id, "class": error_class},
+                    count, "counter", "Poll cycle errors by exception class name.",
+                )
+        else:
+            # Zero baseline: an absent counter series renders as "No data"
+            # in Grafana. class="none" holds the panel at a flat 0 while the
+            # poller is healthy and disappears once real classes emit.
             r.add(
                 "modem_poll_errors_total",
-                {"instance": instance_id, "class": error_class},
-                count, "counter", "Poll cycle errors by exception class name.",
+                {"instance": instance_id, "class": "none"},
+                0, "counter", "Poll cycle errors by exception class name.",
             )
 
         if send_instance == instance_id:
